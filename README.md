@@ -38,6 +38,7 @@ Smart Financial System BIMA. Sistem ini terintegrasi dengan **SMMS** (material &
 | `sql/migrations/019_training.sql` | Training & Sertifikat: sesi per modul, post-test pilihan ganda dinilai otomatis + checklist praktik, bank soal, sertifikat ber-QR otomatis, gerbang approval per modul | ✅ Sudah dijalankan (29 Nov 2026) |
 | `sql/migrations/020_training_access.sql` | Beri akses dari sertifikat: daftar "Lulus, belum punya kode", tombol Beri akses (super admin) yang menambah kode modul ke PIC/Author tanpa mengubah kode lain, riwayat pemberian akses | ✅ Sudah dijalankan (29 Nov 2026) |
 | `sql/migrations/021_fin_super.sql` | Super admin SmartFin pakai kode `FIN-SUPER` (akun 70, 21 CRV, 79 BOD). Token `ALL` di PIC/Author (milik SMMS/Fusion4) tidak lagi dibaca SmartFin | ✅ Sudah dijalankan (29 Nov 2026) |
+| `sql/migrations/022_fin_super_zulkifli.sql` | Koreksi 021: cabut `FIN-SUPER` dari akun 70 (Zulkifli), PIC kembali `ALL` saja. Super admin SmartFin = 21 (CRV) dan 79 (BOD) | ✅ Sudah dijalankan (29 Nov 2026) |
 
 ### Rencana jurnal otomatis (migration 002)
 
@@ -100,7 +101,7 @@ Diatur lewat `paswordTbl`, dengan pola yang sama seperti modul Operational:
 | | `FIN-RPT` | Laporan keuangan: neraca saldo, buku besar, laba rugi, neraca, arus kas (migration 010) |
 | | `FIN-PC` | Kas & Kasbon: pemegang kas site input nota, ajukan isi kas / kasbon (migration 008) |
 | | `FIN-ALL` | Semua menu SmartFin |
-| PIC | `FIN-SUPER` | **Super admin SmartFin**: semua menu + semua approval (AI, PJ, AB, APY, APC) + admin training, bebas gerbang training. Dipegang akun 70, 21 (CRV), 79 (BOD). `ALL` di PIC/Author adalah kode SMMS/Fusion4 dan **tidak** dibaca SmartFin sejak migration 021 |
+| PIC | `FIN-SUPER` | **Super admin SmartFin**: semua menu + semua approval (AI, PJ, AB, APY, APC) + admin training, bebas gerbang training. Dipegang akun 21 (CRV) dan 79 (BOD) (akun 70 dicabut di migration 022). `ALL` di PIC/Author adalah kode SMMS/Fusion4 dan **tidak** dibaca SmartFin sejak migration 021 |
 | Author (approval) | `AI` / `AI-014` | Approve invoice, untuk semua proyek atau hanya proyek 014 |
 | | `PJ` / `PJ-014` | Posting jurnal, approve saldo awal / mutasi bank / rekonsiliasi (migration 009), approve invoice klien & penerimaan per proyek (migration 011), approve pelepasan aset (migration 013) |
 | | `AB` | Approve budget/RAB |
