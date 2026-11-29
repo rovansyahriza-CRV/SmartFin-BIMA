@@ -59,7 +59,7 @@ async function rpc(fn, params = {}) {
 const api = (fn, params = {}) => rpc(fn, { p_token: session.token, ...params });
 
 const hasPic = (list) => list === '*' || list.split(',').some((p) => session.pic.includes(p));
-const isSuper = () => session.pic.includes('all') || session.author.includes('all');
+const isSuper = () => session.pic.includes('fin-super');
 const hasAuthor = (code, projectCode) => {
   const c = code.toLowerCase();
   return isSuper() || session.author.includes(c) || (projectCode && session.author.includes(`${c}-${String(projectCode).toLowerCase()}`));
@@ -2340,8 +2340,13 @@ const trnTokens = (v) => String(v || '').toLowerCase().split(/[\s,;]+/).filter(B
 const trnNeeds = (e, m) => {
   const n = TRN_NEED[m]; if (!n) return false;
   const pics = trnTokens(e.pic), auth = trnTokens(e.author);
-  if (pics.includes('all')) return false;
+  if (pics.includes('fin-super')) return false;
   return n.pic.some((p) => pics.includes(p)) && auth.some((a) => n.author.some((x) => a === x || a.startsWith(x + '-')));
+};
+const trnFinCodes = (e) => [...trnTokens(e.pic).filter((t) => t.startsWith('fin')), ...trnTokens(e.author).filter((a) => ['apc', 'apy', 'ai', 'pj', 'ab'].some((x) => a === x || a.startsWith(x + '-')))].map((t) => t.toUpperCase());
+const trnMissing = (e, m) => {
+  const n = TRN_NEED[m], pics = trnTokens(e.pic), auth = trnTokens(e.author);
+  return { pic: !n.pic.some((p) => pics.includes(p)), author: !auth.some((a) => n.author.some((x) => a === x || a.startsWith(x + '-'))) };
 };
 const empOpt = (e) => `${e.name}${e.department ? ' · ' + e.department : ''} · #${e.id}`;
 const empIdOf = (v) => { const m = String(v || '').match(/#(\d+)\s*$/); return m ? Number(m[1]) : null; };
@@ -2410,7 +2415,7 @@ function renderTraining(d) {
     if (q && !`${e.name} ${e.department || ''}`.toLowerCase().includes(q)) return false;
     if (scope === 'NEED') return d.modules.some((m) => trnNeeds(e, m.module_no));
     if (scope === 'OWE') return d.modules.some((m) => trnNeeds(e, m.module_no) && !passedSet.has(`${e.id}:${m.module_no}`));
-    if (scope === 'FIN') return trnTokens(e.pic).some((t) => t.startsWith('fin') || t === 'all') || active.some((c) => c.employee_id === e.id);
+    if (scope === 'FIN') return trnTokens(e.pic).some((t) => t.startsWith('fin')) || active.some((c) => c.employee_id === e.id);
     return true;
   });
   $('trnMatrix').innerHTML = '<tr><th>Karyawan</th>' + d.modules.map((m) => `<th class="center" title="${esc(m.name)}">M${m.module_no}</th>`).join('') + '</tr>' +
@@ -2433,6 +2438,19 @@ function renderTraining(d) {
         <td><div class="row-gap" style="flex-wrap:nowrap"><button type="button" class="btn primary small" data-trn-results="${s.session_id}">Peserta</button>
           <button type="button" class="btn ghost small" data-trn-edit="${s.session_id}">Ubah</button></div></td></tr>`;
     }).join('') : emptyRow(5, 'Belum ada sesi training. Klik "+ Sesi training".'));
+
+  // lulus tapi belum punya kode akses modul itu
+  const empById = new Map(emps.map((e) => [e.id, e]));
+  const accRows = active.map((c) => ({ c, e: empById.get(c.employee_id) })).filter((x) => x.e && !trnTokens(x.e.pic).includes('fin-super') && !trnNeeds(x.e, x.c.module_no));
+  $('trnAccess').innerHTML = '<tr><th>Karyawan</th><th>Modul lulus</th><th>Kode finance saat ini</th><th>Belum punya</th><th></th></tr>' +
+    (accRows.length ? accRows.map(({ c, e }) => {
+      const miss = trnMissing(e, c.module_no);
+      return `<tr><td>${esc(e.name)}<div class="small muted">${esc([e.position, e.department].filter(Boolean).join(' · '))}</div></td>
+        <td><b>Modul ${c.module_no}</b> · ${esc((d.modules.find((m) => m.module_no === c.module_no) || {}).name || '')}<div class="small muted">${esc(c.cert_no)}</div></td>
+        <td class="small">${esc(trnFinCodes(e).join(', ') || '—')}</td>
+        <td class="small">${[miss.pic ? 'kode menu' : '', miss.author ? 'kode approval' : ''].filter(Boolean).join(' + ')}</td>
+        <td>${d.is_all ? `<button type="button" class="btn primary small" data-trn-grant="${e.id}" data-mod="${c.module_no}">Beri akses</button>` : '<span class="small muted">Hanya FIN-SUPER</span>'}</td></tr>`;
+    }).join('') : emptyRow(5, 'Tidak ada. Semua yang lulus sudah punya kode akses modulnya.'));
 
   // bank soal & checklist per modul
   $('trnBank').innerHTML = `<tr><th>Modul</th><th class="num">Soal aktif</th><th>Checklist praktik</th><th></th></tr>` +
@@ -2683,6 +2701,51 @@ $('trnCfgBtn').addEventListener('click', () => {
     toast('Pengaturan training tersimpan');
   });
 });
+function trnGrantForm(e, m) {
+  const n = TRN_NEED[m], pics = trnTokens(e.pic), auth = trnTokens(e.author);
+  const mod = (cache.trn.modules || []).find((x) => x.module_no === m) || {};
+  const picRow = (p) => { const has = pics.includes(p); return `<label class="row-gap" style="flex-wrap:nowrap;font-weight:400;margin:6px 0"><input type="checkbox" data-g-pic="${p}" ${has ? 'checked disabled' : ''}> <span><b>${p.toUpperCase()}</b>${has ? ' <span class="small muted">sudah ada</span>' : ''}</span></label>`; };
+  const autRow = (a) => { const own = auth.filter((x) => x === a || x.startsWith(a + '-')); return `<div class="row-gap" style="flex-wrap:nowrap;margin:6px 0"><label class="row-gap" style="flex-wrap:nowrap;font-weight:400;margin:0;min-width:90px"><input type="checkbox" data-g-aut="${a}"> <b>${a.toUpperCase()}</b></label>
+      <span class="small muted">proyek</span><input data-g-suf="${a}" placeholder="kosong = semua proyek" style="width:170px" aria-label="Suffix proyek ${a.toUpperCase()}">${own.length ? `<span class="small muted">sudah ada: ${esc(own.map((x) => x.toUpperCase()).join(', '))}</span>` : ''}</div>`; };
+  openCash(`Beri akses · ${e.name}`, `Lulus Modul ${m} (${mod.name || ''}). Kode dipilih ditambahkan ke kolom PIC / Author di tabel password tanpa mengubah kode lain (SMMS & Fusion4 tetap). Tercatat di riwayat.`, `
+    <div class="doc-box" style="margin-top:0"><div class="doc-box-head"><b>Kode menu (PIC)</b></div>${n.pic.map(picRow).join('')}</div>
+    <div class="doc-box"><div class="doc-box-head"><b>Kode approval (Author)</b></div>${n.author.map(autRow).join('')}
+      <p class="small muted" style="margin:6px 0 0">Isi nomor proyek (mis. 014) bila approval hanya untuk satu proyek, menjadi mis. APY-014.</p></div>
+    <div class="diff-box" id="gPrev"></div>`, 'Beri akses', async () => {
+    const sel = trnGrantSel();
+    if (!sel.pic.length && !sel.author.length) throw new Error('Pilih minimal satu kode');
+    if (!confirm(`Tambahkan ${[...sel.pic, ...sel.author].map((x) => x.toUpperCase()).join(', ')} ke akun ${e.name}?`)) throw new Error('Dibatalkan');
+    const r = await api('fin_grant_training_access', { p_employee_id: e.id, p_module_no: m, p_pic: sel.pic, p_author: sel.author });
+    toast(`Akses ditambahkan: ${[...r.added_pic, ...r.added_author].join(', ')}. Berlaku setelah ${e.name} login ulang.`);
+  });
+  const prev = () => {
+    const sel = trnGrantSel(), add = [...sel.pic, ...sel.author].map((x) => x.toUpperCase());
+    $('gPrev').innerHTML = add.length ? `Akan ditambahkan: <b>${esc(add.join(', '))}</b>` : 'Centang kode yang akan diberikan.';
+  };
+  $('cashFields').querySelectorAll('input').forEach((i) => i.addEventListener(i.type === 'checkbox' ? 'change' : 'input', () => {
+    if (i.dataset.gSuf && i.value.trim()) { const c = $('cashFields').querySelector(`[data-g-aut="${i.dataset.gSuf}"]`); if (c) c.checked = true; }
+    prev();
+  }));
+  prev();
+}
+function trnGrantSel() {
+  const f = $('cashFields');
+  const pic = [...f.querySelectorAll('[data-g-pic]:checked:not(:disabled)')].map((c) => c.dataset.gPic);
+  const author = [...f.querySelectorAll('[data-g-aut]:checked')].map((c) => {
+    const suf = (f.querySelector(`[data-g-suf="${c.dataset.gAut}"]`).value || '').trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+    return suf ? `${c.dataset.gAut}-${suf}` : c.dataset.gAut;
+  });
+  return { pic, author };
+}
+$('trnAccLogBtn').addEventListener('click', async () => {
+  try {
+    const list = await api('fin_training_access_log');
+    openCash('Riwayat pemberian akses', 'Kode yang ditambahkan dari menu Training, terbaru di atas (maks 200).', `
+      <div class="scroll"><table class="rpt"><tr><th>Waktu</th><th>Karyawan</th><th>Modul</th><th>Kode ditambahkan</th><th>Oleh</th></tr>
+      ${list.length ? list.map((l) => `<tr><td class="small">${wita(l.granted_at)}</td><td>${esc(l.employee_name)}</td><td>M${l.module_no}</td>
+        <td class="small">${esc([...(l.added_pic || []), ...(l.added_author || [])].join(', '))}</td><td class="small">${esc(l.granted_by)}</td></tr>`).join('') : '<tr><td colspan="5" class="empty">Belum ada</td></tr>'}</table></div>`, '', null);
+  } catch (e) { toast(e.message, true); }
+});
 $('trnSearch').addEventListener('input', () => renderTraining(cache.trn));
 $('trnScope').addEventListener('change', () => renderTraining(cache.trn));
 $('page-training').addEventListener('click', async (ev) => {
@@ -2698,6 +2761,7 @@ $('page-training').addEventListener('click', async (ev) => {
   }
   else if ((el = t('data-trn-bank'))) { el.disabled = true; try { await trnBankForm(Number(el.dataset.trnBank)); } catch (e) { toast(e.message, true); } finally { el.disabled = false; } }
   else if ((el = t('data-trn-ci'))) trnChecklistForm(Number(el.dataset.trnCi));
+  else if ((el = t('data-trn-grant'))) { const e = (d.employees || []).find((x) => String(x.id) === el.dataset.trnGrant); if (e) trnGrantForm(e, Number(el.dataset.mod)); }
   else if ((el = t('data-trn-gate'))) {
     const m = d.modules.find((x) => String(x.module_no) === el.dataset.trnGate), on = el.dataset.on === '1', p = Number(el.dataset.pending || 0);
     const msg = on ? `Nyalakan gerbang Modul ${m.module_no} (${m.name})? Setelah ini, approval modul tersebut DITOLAK untuk akun yang belum lulus training.${p ? `\n\nPerhatian: masih ada ${p} pemegang kode approval yang belum lulus.` : ''}`

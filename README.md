@@ -36,6 +36,8 @@ Smart Financial System BIMA. Sistem ini terintegrasi dengan **SMMS** (material &
 | `sql/migrations/017_voucher_signature.sql` | Bukti Bank Keluar (BBK) PDF dengan QR tanda tangan digital + halaman verifikasi publik `verifikasi.html` | ✅ Sudah dijalankan (28 Nov 2026) |
 | `sql/migrations/018_invoice_cancel_recheck.sql` | Hutang Vendor: batalkan invoice yang belum di-approve, cek ulang status, cek ulang otomatis saat penerimaan SMMS berubah | ✅ Sudah dijalankan (28 Nov 2026) |
 | `sql/migrations/019_training.sql` | Training & Sertifikat: sesi per modul, post-test pilihan ganda dinilai otomatis + checklist praktik, bank soal, sertifikat ber-QR otomatis, gerbang approval per modul | ✅ Sudah dijalankan (29 Nov 2026) |
+| `sql/migrations/020_training_access.sql` | Beri akses dari sertifikat: daftar "Lulus, belum punya kode", tombol Beri akses (super admin) yang menambah kode modul ke PIC/Author tanpa mengubah kode lain, riwayat pemberian akses | ✅ Sudah dijalankan (29 Nov 2026) |
+| `sql/migrations/021_fin_super.sql` | Super admin SmartFin pakai kode `FIN-SUPER` (akun 70, 21 CRV, 79 BOD). Token `ALL` di PIC/Author (milik SMMS/Fusion4) tidak lagi dibaca SmartFin | ✅ Sudah dijalankan (29 Nov 2026) |
 
 ### Rencana jurnal otomatis (migration 002)
 
@@ -98,7 +100,7 @@ Diatur lewat `paswordTbl`, dengan pola yang sama seperti modul Operational:
 | | `FIN-RPT` | Laporan keuangan: neraca saldo, buku besar, laba rugi, neraca, arus kas (migration 010) |
 | | `FIN-PC` | Kas & Kasbon: pemegang kas site input nota, ajukan isi kas / kasbon (migration 008) |
 | | `FIN-ALL` | Semua menu SmartFin |
-| PIC / Author | `ALL` | **Super admin**: semua menu + semua approval (AI, PJ, AB, APY, APC). Saat trial hanya 1 admin |
+| PIC | `FIN-SUPER` | **Super admin SmartFin**: semua menu + semua approval (AI, PJ, AB, APY, APC) + admin training, bebas gerbang training. Dipegang akun 70, 21 (CRV), 79 (BOD). `ALL` di PIC/Author adalah kode SMMS/Fusion4 dan **tidak** dibaca SmartFin sejak migration 021 |
 | Author (approval) | `AI` / `AI-014` | Approve invoice, untuk semua proyek atau hanya proyek 014 |
 | | `PJ` / `PJ-014` | Posting jurnal, approve saldo awal / mutasi bank / rekonsiliasi (migration 009), approve invoice klien & penerimaan per proyek (migration 011), approve pelepasan aset (migration 013) |
 | | `AB` | Approve budget/RAB |
@@ -132,7 +134,7 @@ Menu yang muncul mengikuti PIC akun. Tombol approval (Posting, Approve) hanya mu
 - Alur bayar: pemegang **APY** menyetujui, lalu PIC FIN-AP menandai **lunas** dengan memilih rekening, tanggal, dan nomor bukti. Approver dan pembayar boleh orang yang sama. Kalau dibayar sebagian, sisanya otomatis jadi jadwal baru.
 - Rekening bank dikelola di menu **Bank**. Tiap rekening otomatis mendapat sub-akun COA `1-12xx`.
 - Invoice bisa memuat **biaya mobilisasi / jasa lain**. Biaya ini langsung jadi beban 5-1200, dan totalnya tidak boleh melebihi penawaran vendor di RFQ.
-- Perbaikan: `ALL` di kolom PIC sekarang juga memberi semua level approval (super admin).
+- Perbaikan: `ALL` di kolom PIC sekarang juga memberi semua level approval (super admin). Sejak migration 021 diganti kode `FIN-SUPER`.
 
 ### Dokumen invoice & uang muka (migration 006)
 
@@ -334,7 +336,7 @@ Tombol **Cetak BBK** muncul di transaksi uang keluar yang sudah selesai:
 
 Menu **Bantuan → Training & Sertifikat** (semua user).
 
-- **Admin training / trainer** (`FIN-TRN` atau ALL): buat sesi per modul (1–7), daftarkan peserta (bisa banyak sekaligus,
+- **Admin training / trainer** (`FIN-TRN` atau `FIN-SUPER`): buat sesi per modul (1–7), daftarkan peserta (bisa banyak sekaligus,
   ada tombol "semua yang wajib modul ini"), lalu centang **checklist praktik** tiap peserta. Nilai post-test tidak diinput manual.
 - **Post-test otomatis** (peserta, dari akun sendiri): tombol *Mulai post-test* di "Sesi & post-test saya". Server mengambil
   **10 soal acak** dari bank soal modul dan mengacak urutan pilihannya; kunci jawaban tidak pernah dikirim ke browser.
@@ -343,14 +345,19 @@ Menu **Bantuan → Training & Sertifikat** (semua user).
 - **Lulus** = nilai post-test ≥ nilai lulus (default **70**) **dan** semua langkah checklist praktik tercentang → sertifikat terbit
   otomatis: nomor `SF-TRN/yyyy/mm/nnnn` dan kode QR `SF-` + 16 hex. Bila checklist modul ditambah langkah, peserta yang belum
   dicentang langkah baru jadi belum lulus (sertifikat dicabut sementara) sampai dicentang lagi.
-- **Bank soal & checklist** (FIN-TRN/ALL): per modul, tambah/ubah/nonaktifkan soal (4 pilihan, 1 kunci) dan atur langkah praktik.
+- **Bank soal & checklist** (FIN-TRN/FIN-SUPER): per modul, tambah/ubah/nonaktifkan soal (4 pilihan, 1 kunci) dan atur langkah praktik.
   Migration mengisi awal 12 soal + 4–5 langkah per modul (hanya bila tabel masih kosong). Post-test tidak bisa dimulai bila soal
   aktif modul itu kurang dari jumlah soal per post-test.
 - **Semua user**: lihat & cetak sertifikat miliknya (PDF A4 landscape, ttd Trainer + Director, QR ke `verifikasi.html`).
 - **Rekap karyawan × modul**: "Wajib" = punya kode menu dan kode approval modul itu (lihat `TRN_NEED` di `app.js`) tapi belum lulus.
 - **Gerbang approval (Opsi B)**: tiap fungsi approval dipetakan ke modul di `finance.training_gate`. Bila gerbang modul dinyalakan
-  (hanya ALL), `finance.check_session` menolak approval dari akun tanpa sertifikat aktif modul itu. Default semua gerbang **mati**;
-  akun ALL dikecualikan. Fungsi approval yang belum punya modul (Budget, pelepasan aset, posting jurnal) tidak digerbang.
-- **Pengaturan** (ALL): nilai lulus, nama Director, jumlah soal, batas menit, maks percobaan (`finance.setting`:
+  (hanya `FIN-SUPER`), `finance.check_session` menolak approval dari akun tanpa sertifikat aktif modul itu. Default semua gerbang **mati**;
+  akun `FIN-SUPER` dikecualikan. Fungsi approval yang belum punya modul (Budget, pelepasan aset, posting jurnal) tidak digerbang.
+- **Lulus ≠ otomatis dapat akses** (migration 020): sertifikat tidak mengubah `paswordTbl`. Tabel "Lulus, belum punya kode akses"
+  menampilkan yang sudah bersertifikat tapi belum punya kode menu/approval modul itu. Tombol **Beri akses** (hanya `FIN-SUPER`) menambahkan
+  kode pilihan (boleh bersuffix proyek, mis. `APY-014`) ke kolom `PIC`, `pic` dan `Author` **tanpa mengubah kode SMMS/Fusion4**;
+  server hanya menerima kode milik modul itu (`finance.training_module.access_pic/access_author`) dan mewajibkan sertifikat aktif.
+  Setiap pemberian tercatat di `finance.training_access_log` (nilai lama & baru). Kode baru berlaku setelah user login ulang.
+- **Pengaturan** (`FIN-SUPER`): nilai lulus, nama Director, jumlah soal, batas menit, maks percobaan (`finance.setting`:
   `training_pass_score`, `training_director_name`, `training_quiz_count`, `training_quiz_minutes`, `training_quiz_max_attempts`).
 - `verifikasi.html` kini membaca QR BBK maupun sertifikat.
