@@ -2513,7 +2513,7 @@ function trnPeopleForm(s) {
         <button type="button" class="btn ghost small" id="tEmpAdd">Tambah</button></div>
       ${owe.length ? `<button type="button" class="btn ghost small" id="tEmpOwe" style="margin-top:8px">+ Semua yang wajib modul ini (${owe.length} orang)</button>` : ''}
       <div class="chips" id="tEmpChips" style="margin-top:10px"></div></div>`, 'Daftarkan peserta', async () => {
-    if (!pickList.length) throw new Error('Belum ada peserta yang dipilih. Ketik nama lalu klik Tambah.');
+    if (!pickList.length) { if (s.results.length) return; throw new Error('Belum ada peserta yang dipilih. Ketik nama lalu klik Tambah.'); }
     const r = await api('fin_enroll_training', { p_session_id: s.session_id, p_employee_ids: pickList.map((e) => e.id) });
     toast(`${r.added} peserta didaftarkan`);
     trnReopen(s.session_id);
@@ -2522,6 +2522,7 @@ function trnPeopleForm(s) {
   const draw = () => {
     $('tEmpChips').innerHTML = pickList.length ? pickList.map((e, i) => `<span class="code-chip">${esc(e.name)} <button type="button" class="btn ghost small" data-chip-del="${i}" aria-label="Hapus ${esc(e.name)}">×</button></span>`).join('')
       : '<span class="small muted">Belum ada yang dipilih.</span>';
+    $('cashSubmit').textContent = pickList.length ? `Daftarkan ${pickList.length} peserta` : (s.results.length ? 'Selesai' : 'Daftarkan peserta');
   };
   const add = (e) => { if (e && !taken.has(e.id) && !pickList.some((x) => x.id === e.id)) pickList.push(e); };
   const addTyped = () => {
