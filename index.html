@@ -278,6 +278,46 @@
         </div>
       </section>
 
+      <section id="page-training" class="page" hidden>
+        <div class="page-head">
+          <div><h1>Training &amp; Sertifikat</h1><p class="muted">Sesi training per modul, post-test pilihan ganda yang dinilai otomatis, checklist praktik oleh trainer, sertifikat ber-QR yang terbit otomatis, dan gerbang approval: bila gerbang modul dinyalakan, approval modul itu hanya bisa oleh akun yang sudah lulus.</p></div>
+          <div class="row-gap">
+            <button type="button" class="btn ghost" data-refresh="training">Muat ulang</button>
+            <button type="button" class="btn ghost" id="trnCfgBtn" hidden>Pengaturan</button>
+            <button type="button" class="btn primary" id="newTrnBtn" hidden>+ Sesi training</button>
+          </div>
+        </div>
+        <div class="kpis" id="trnKpis"></div>
+        <div class="card panel">
+          <div class="card-head"><div><h2>Sesi &amp; post-test saya</h2><p>Kerjakan post-test sendiri setelah sesi training. Nilai keluar otomatis; sertifikat terbit bila nilai lulus dan checklist praktik dari trainer lengkap</p></div></div>
+          <div class="scroll"><table id="trnMySess"></table></div>
+        </div>
+        <div class="card panel">
+          <div class="card-head"><div><h2>Sertifikat saya</h2><p>Cetak PDF; QR di sertifikat bisa dipindai siapa saja untuk cek keaslian</p></div></div>
+          <div class="scroll"><table id="trnMine"></table></div>
+        </div>
+        <div class="card panel">
+          <div class="card-head"><div><h2>Gerbang approval per modul</h2><p>Mati = approval tidak mewajibkan sertifikat. Nyalakan setelah semua pemegang kode approval modul itu lulus</p></div></div>
+          <div class="scroll"><table id="trnGates"></table></div>
+        </div>
+        <div id="trnAdmin" hidden>
+          <div class="card panel">
+            <div class="card-head"><div><h2>Sesi training</h2><p>Buat sesi, daftarkan peserta, lalu centang checklist praktik tiap peserta. Nilai post-test masuk otomatis</p></div></div>
+            <div class="scroll"><table id="trnSessions"></table></div>
+          </div>
+          <div class="card panel">
+            <div class="card-head"><div><h2>Bank soal &amp; checklist praktik</h2><p>Soal pilihan ganda per modul (diacak tiap percobaan) dan langkah praktik yang dicentang trainer</p></div></div>
+            <div class="scroll"><table id="trnBank"></table></div>
+          </div>
+          <div class="card panel">
+            <div class="card-head"><div><h2>Rekap karyawan × modul</h2><p>Wajib = punya kode menu dan kode approval modul itu, tapi belum lulus</p></div>
+              <div class="row-gap"><input id="trnSearch" type="search" placeholder="Cari nama / divisi" aria-label="Cari karyawan">
+                <select id="trnScope" aria-label="Filter karyawan"><option value="NEED">Pemegang kode approval</option><option value="OWE">Wajib, belum lulus</option><option value="FIN">Pengguna SmartFin</option><option value="ALL">Semua karyawan aktif</option></select></div></div>
+            <div class="scroll"><table id="trnMatrix"></table></div>
+          </div>
+        </div>
+      </section>
+
       <!-- PENDANAAN -->
       <section id="page-dana" class="page" hidden>
         <div class="page-head">

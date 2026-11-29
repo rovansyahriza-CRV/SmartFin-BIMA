@@ -181,6 +181,7 @@ const ICON = {
   scale: 'M12 3v17.25m0 0c-1.472 0-2.882.265-4.185.75M12 20.25c1.472 0 2.882.265 4.185.75M18.75 4.97A48.416 48.416 0 0 0 12 4.5c-2.291 0-4.545.16-6.75.47m13.5 0c1.01.143 2.01.317 3 .52m-3-.52 2.62 10.726c.122.499-.106 1.028-.589 1.202a5.988 5.988 0 0 1-2.031.352 5.988 5.988 0 0 1-2.031-.352c-.483-.174-.711-.703-.59-1.202L18.75 4.971Zm-16.5.52c.99-.203 1.99-.377 3-.52m0 0 2.62 10.726c.122.499-.106 1.028-.589 1.202a5.989 5.989 0 0 1-2.031.352 5.989 5.989 0 0 1-2.031-.352c-.483-.174-.711-.703-.59-1.202L5.25 4.971Z',
   trend: 'M2.25 18 9 11.25l4.306 4.306a11.95 11.95 0 0 1 5.814-5.518l2.74-1.22m0 0-5.94-2.281m5.94 2.28-2.28 5.941',
   panduan: 'M9 6.75V15m6-6v8.25m.503 3.498 4.875-2.437c.381-.19.622-.58.622-1.006V4.82c0-.836-.88-1.38-1.628-1.006l-3.869 1.934c-.317.159-.69.159-1.006 0L9.503 3.252a1.125 1.125 0 0 0-1.006 0L3.622 5.689C3.24 5.88 3 6.27 3 6.695V19.18c0 .836.88 1.38 1.628 1.006l3.869-1.934c.317-.159.69-.159 1.006 0l4.994 2.497c.317.158.69.158 1.006 0Z',
+  training: 'M4.26 10.147a60.438 60.438 0 0 0-.491 6.347A48.62 48.62 0 0 1 12 20.904a48.62 48.62 0 0 1 8.232-4.41 60.46 60.46 0 0 0-.491-6.347m-15.482 0a50.636 50.636 0 0 0-2.658-.813A59.906 59.906 0 0 1 12 3.493a59.903 59.903 0 0 1 10.399 5.84c-.896.248-1.783.52-2.658.814m-15.482 0A50.717 50.717 0 0 1 12 13.489a50.702 50.702 0 0 1 7.74-3.342M6.75 15a.75.75 0 1 0 0-1.5.75.75 0 0 0 0 1.5Zm0 0v-3.675A55.378 55.378 0 0 1 12 8.443m-7.007 11.55A5.981 5.981 0 0 0 6.75 15.75v-1.5',
   warn: 'M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126ZM12 15.75h.007v.008H12v-.008Z',
 };
 const svgIcon = (k) => `<svg fill="none" viewBox="0 0 24 24" stroke-width="1.6" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="${ICON[k]}"/></svg>`;
@@ -202,7 +203,8 @@ const NAV = [
     { page: 'laporan', label: 'Laporan', pic: 'fin-rpt' },
     { page: 'pajak', label: 'Pajak', pic: 'fin-tax' }] },
   { group: 'Bantuan', items: [
-    { page: 'panduan', label: 'Alur & Panduan', pic: '*' }] },
+    { page: 'panduan', label: 'Alur & Panduan', pic: '*' },
+    { page: 'training', label: 'Training & Sertifikat', pic: '*' }] },
 ];
 const navItems = () => NAV.flatMap((g) => g.items.map((i) => ({ ...i, group: g.group })));
 const canSee = (page) => { const i = navItems().find((x) => x.page === page); return !!i && hasPic(i.pic); };
@@ -2322,7 +2324,419 @@ document.addEventListener('click', async (ev) => {
   finally { b.disabled = false; b.textContent = old; }
 });
 
-const loaders = { panduan: () => {}, dana: loadDana, pajak: loadPajak, payroll: loadPayroll, ar: loadAR, laporan: loadLaporan, dashboard: loadDashboard, ap: loadAP, bayar: loadBayar, bank: loadBank, kas: loadKas, jurnal: loadJurnal, budget: loadBudget, aset: loadAset };
+// ---------- training & sertifikat ----------
+// Kode akses yang dibuka tiap modul: PIC (menu) + Author (approval). Dipakai untuk rekap "wajib" dan teks sertifikat.
+const TRN_NEED = {
+  1: { pic: ['fin-pc', 'fin-ap'], author: ['apc', 'apy'], label: 'FIN-PC · APC · APY' },
+  2: { pic: ['fin-ap'], author: ['ai'], label: 'FIN-AP · AI' },
+  3: { pic: ['fin-ap'], author: ['apy'], label: 'FIN-AP · APY' },
+  4: { pic: ['fin-ap', 'fin-jv'], author: ['pj'], label: 'FIN-AP / FIN-JV · PJ' },
+  5: { pic: ['fin-pr', 'fin-ap'], author: ['apy'], label: 'FIN-PR · APY' },
+  6: { pic: ['fin-ap', 'fin-jv'], author: ['pj', 'apy'], label: 'FIN-AP · PJ · APY' },
+  7: { pic: ['fin-ar', 'fin-jv'], author: ['pj'], label: 'FIN-AR · PJ' },
+};
+const trnTokens = (v) => String(v || '').toLowerCase().split(/[\s,;]+/).filter(Boolean);
+// Karyawan wajib lulus modul m bila punya salah satu PIC modul itu DAN salah satu Author-nya (termasuk varian per proyek, mis. apy-014)
+const trnNeeds = (e, m) => {
+  const n = TRN_NEED[m]; if (!n) return false;
+  const pics = trnTokens(e.pic), auth = trnTokens(e.author);
+  if (pics.includes('all')) return false;
+  return n.pic.some((p) => pics.includes(p)) && auth.some((a) => n.author.some((x) => a === x || a.startsWith(x + '-')));
+};
+const empOpt = (e) => `${e.name}${e.department ? ' · ' + e.department : ''} · #${e.id}`;
+const empIdOf = (v) => { const m = String(v || '').match(/#(\d+)\s*$/); return m ? Number(m[1]) : null; };
+
+async function loadTraining() {
+  try { renderTraining(await api('fin_training_overview')); } catch (e) { toast(e.message, true); }
+}
+function renderTraining(d) {
+  cache.trn = d;
+  if (!d) return;
+  const admin = !!d.is_admin;
+  const active = (d.certs || []).filter((c) => !c.revoked_at);
+  const passedSet = new Set(active.map((c) => `${c.employee_id}:${c.module_no}`));
+  const emps = d.employees || [];
+  const pending = (m) => emps.filter((e) => trnNeeds(e, m) && !passedSet.has(`${e.id}:${m}`));
+  const kpi = (label, val, sub, alert) => `<div class="kpi${alert ? ' alert' : ''}"><div class="k-label">${esc(label)}</div><div class="k-val">${esc(val)}</div><div class="k-sub">${esc(sub)}</div></div>`;
+  const mine = d.my_certs.filter((c) => !c.revoked_at);
+  const gatesOn = d.modules.filter((m) => m.gate_on).length;
+  const owe = admin ? d.modules.reduce((t, m) => t + pending(m.module_no).length, 0) : 0;
+  $('trnKpis').innerHTML =
+    kpi('Sertifikat saya', String(mine.length), mine.length ? mine.map((c) => 'M' + c.module_no).join(' · ') : 'Belum ada modul yang lulus') +
+    kpi('Nilai lulus post-test', String(num(d.pass_score)), `${num(d.quiz_count)} soal · ${num(d.quiz_minutes)} menit · maks ${num(d.max_attempts)}×`) +
+    kpi('Gerbang approval aktif', `${gatesOn} / ${d.modules.length}`, gatesOn ? 'Approval modul itu wajib sertifikat' : 'Semua modul belum digerbang') +
+    (admin ? kpi('Wajib, belum lulus', String(owe), 'Pemegang kode approval tanpa sertifikat', owe > 0) : '');
+
+  // sesi saya + post-test
+  const maxA = num(d.max_attempts);
+  $('trnMySess').innerHTML = '<tr><th>Modul</th><th>Tanggal · trainer</th><th class="num">Post-test</th><th class="center">Praktik</th><th>Hasil</th><th></th></tr>' +
+    ((d.my_sessions || []).length ? d.my_sessions.map((r) => {
+      const quizOk = r.score != null && Number(r.score) >= Number(d.pass_score), left = maxA - r.attempts_used;
+      const act = r.open_attempt ? `<button type="button" class="btn primary small" data-trn-quiz="${r.result_id}">Lanjutkan post-test</button>`
+        : quizOk ? '<span class="small muted">Post-test lulus</span>'
+        : left > 0 ? `<button type="button" class="btn primary small" data-trn-quiz="${r.result_id}">${r.attempts_used ? 'Coba lagi' : 'Mulai post-test'}</button><div class="small muted">sisa ${left} percobaan</div>`
+        : '<span class="small" style="color:var(--warn)">Percobaan habis, hubungi trainer</span>';
+      return `<tr><td><b>Modul ${r.module_no}</b> · ${esc(r.module_name)}</td><td>${tgl(r.session_date)}<div class="small muted">${esc(r.trainer_name)}${r.location ? ' · ' + esc(r.location) : ''}</div></td>
+        <td class="num">${r.score == null ? '<span class="muted">—</span>' : `<b>${num(r.score)}</b>`}<div class="small muted">${r.attempts_used}/${maxA} percobaan</div></td>
+        <td class="center">${r.practice_ok ? '<span class="badge ok">Lulus</span>' : '<span class="badge">Menunggu trainer</span>'}</td>
+        <td>${r.passed ? '<span class="badge ok">Lulus</span>' : '<span class="badge amber">Belum</span>'}</td><td>${act}</td></tr>`;
+    }).join('') : emptyRow(6, 'Belum terdaftar di sesi training. Trainer (FIN-TRN) akan mendaftarkan Anda.'));
+
+  $('trnMine').innerHTML = '<tr><th>Modul</th><th>No. sertifikat</th><th>Tanggal training</th><th class="num">Nilai</th><th>Status</th><th></th></tr>' +
+    (d.my_certs.length ? d.my_certs.map((c) => `<tr><td><b>Modul ${c.module_no}</b> · ${esc(c.module_name)}</td><td><span class="code-chip">${esc(c.cert_no)}</span></td>
+      <td>${tgl(c.session_date)}</td><td class="num">${num(c.score)}</td>
+      <td>${c.revoked_at ? '<span class="badge">Dicabut</span>' : '<span class="badge ok">Aktif</span>'}</td>
+      <td>${c.revoked_at ? '' : `<button type="button" class="btn ghost small" data-trn-cert="${c.cert_id}">Cetak sertifikat</button>`}</td></tr>`).join('')
+      : emptyRow(6, 'Belum ada sertifikat. Ikuti sesi training modul sesuai peran Anda.'));
+
+  // gerbang per modul
+  $('trnGates').innerHTML = '<tr><th>Modul</th><th>Kode terkait</th><th class="num">Lulus</th>' + (admin ? '<th class="num">Wajib, belum lulus</th>' : '') + '<th>Gerbang approval</th><th></th></tr>' +
+    d.modules.map((m) => {
+      const p = admin ? pending(m.module_no).length : 0;
+      return `<tr><td><b>Modul ${m.module_no}</b> · ${esc(m.name)}</td><td class="small">${esc((TRN_NEED[m.module_no] || {}).label || '-')}</td>
+        <td class="num">${num(m.passed)}</td>${admin ? `<td class="num">${p ? `<span style="color:var(--warn);font-weight:600">${p}</span>` : '0'}</td>` : ''}
+        <td>${m.gate_on ? `<span class="badge ok">Aktif</span><div class="small muted">${esc(m.gate_by || '')} · ${tgl(m.gate_at)}</div>` : '<span class="badge">Mati</span>'}</td>
+        <td>${d.is_all ? `<button type="button" class="btn ${m.gate_on ? 'ghost' : 'primary'} small" data-trn-gate="${m.module_no}" data-on="${m.gate_on ? 0 : 1}" data-pending="${p}">${m.gate_on ? 'Matikan' : 'Nyalakan'}</button>` : ''}</td></tr>`;
+    }).join('');
+
+  $('trnAdmin').hidden = !admin;
+  $('newTrnBtn').hidden = !admin;
+  $('trnCfgBtn').hidden = !d.is_all;
+  if (!admin) return;
+
+  // rekap karyawan × modul
+  const q = $('trnSearch').value.trim().toLowerCase(), scope = $('trnScope').value;
+  const rows = emps.filter((e) => {
+    if (q && !`${e.name} ${e.department || ''}`.toLowerCase().includes(q)) return false;
+    if (scope === 'NEED') return d.modules.some((m) => trnNeeds(e, m.module_no));
+    if (scope === 'OWE') return d.modules.some((m) => trnNeeds(e, m.module_no) && !passedSet.has(`${e.id}:${m.module_no}`));
+    if (scope === 'FIN') return trnTokens(e.pic).some((t) => t.startsWith('fin') || t === 'all') || active.some((c) => c.employee_id === e.id);
+    return true;
+  });
+  $('trnMatrix').innerHTML = '<tr><th>Karyawan</th>' + d.modules.map((m) => `<th class="center" title="${esc(m.name)}">M${m.module_no}</th>`).join('') + '</tr>' +
+    (rows.length ? rows.slice(0, 300).map((e) => `<tr><td>${esc(e.name)}<div class="small muted">${esc([e.position, e.department].filter(Boolean).join(' · '))}</div></td>` +
+      d.modules.map((m) => {
+        const ok = passedSet.has(`${e.id}:${m.module_no}`), need = trnNeeds(e, m.module_no);
+        return `<td class="center">${ok ? '<span class="badge ok">Lulus</span>' : need ? '<span class="badge amber">Wajib</span>' : '<span class="muted">—</span>'}</td>`;
+      }).join('') + '</tr>').join('')
+      : emptyRow(d.modules.length + 1, 'Tidak ada karyawan yang cocok dengan filter'));
+
+  // sesi
+  const ss = d.sessions || [];
+  $('trnSessions').innerHTML = '<tr><th>Tanggal</th><th>Modul</th><th>Trainer · tempat</th><th class="num">Lulus / peserta</th><th></th></tr>' +
+    (ss.length ? ss.map((s) => {
+      const ok = s.results.filter((r) => r.passed).length;
+      const mod = d.modules.find((m) => m.module_no === s.module_no) || {};
+      return `<tr><td>${tgl(s.session_date)}</td><td><b>Modul ${s.module_no}</b> · ${esc(mod.name || '')}</td>
+        <td>${esc(s.trainer_name)}<div class="small muted">${esc(s.location || '')}</div></td>
+        <td class="num">${ok} / ${s.results.length}</td>
+        <td><div class="row-gap" style="flex-wrap:nowrap"><button type="button" class="btn primary small" data-trn-results="${s.session_id}">Peserta</button>
+          <button type="button" class="btn ghost small" data-trn-edit="${s.session_id}">Ubah</button></div></td></tr>`;
+    }).join('') : emptyRow(5, 'Belum ada sesi training. Klik "+ Sesi training".'));
+
+  // bank soal & checklist per modul
+  $('trnBank').innerHTML = `<tr><th>Modul</th><th class="num">Soal aktif</th><th>Checklist praktik</th><th></th></tr>` +
+    d.modules.map((m) => {
+      const ci = (m.check_items || []).filter((i) => i.is_active), short = Number(m.questions) < Number(d.quiz_count);
+      return `<tr><td><b>Modul ${m.module_no}</b> · ${esc(m.name)}</td>
+        <td class="num">${short ? `<span style="color:var(--warn);font-weight:600" title="Kurang dari ${num(d.quiz_count)} soal: post-test tidak bisa dimulai">${num(m.questions)}</span>` : num(m.questions)}</td>
+        <td class="small">${ci.length ? `${ci.length} langkah` : '<span style="color:var(--warn)">Kosong</span>'}</td>
+        <td><div class="row-gap" style="flex-wrap:nowrap"><button type="button" class="btn ghost small" data-trn-bank="${m.module_no}">Bank soal</button>
+          <button type="button" class="btn ghost small" data-trn-ci="${m.module_no}">Checklist praktik</button></div></td></tr>`;
+    }).join('');
+}
+
+function trnEmpList() {
+  return `<datalist id="trnEmpList">${(cache.trn.employees || []).map((e) => `<option value="${esc(empOpt(e))}"></option>`).join('')}</datalist>`;
+}
+const trnReopen = (sid) => setTimeout(async () => { await loadTraining(); const ns = (cache.trn.sessions || []).find((x) => x.session_id === sid); if (ns) trnPeopleForm(ns); }, 50);
+const trnMod = (no) => (cache.trn.modules || []).find((m) => m.module_no === no) || { check_items: [] };
+const trnActiveItems = (no) => (trnMod(no).check_items || []).filter((i) => i.is_active);
+const trnPracCount = (r, no) => { const it = trnActiveItems(no); return `${it.filter((i) => r.practice && r.practice[String(i.item_id)] === true).length}/${it.length}`; };
+
+function trnSessionForm(s) {
+  const d = cache.trn;
+  const tr = s ? (d.employees || []).find((e) => e.id === s.trainer_id) : (d.employees || []).find((e) => e.id === d.me);
+  openCash(s ? 'Ubah Sesi Training' : 'Sesi Training Baru', 'Setelah sesi dibuat, daftarkan peserta lewat tombol "Peserta". Peserta mengerjakan post-test sendiri dari akun masing-masing.', `
+    ${trnEmpList()}
+    <div class="row2"><div><label for="tModule">Modul</label><select id="tModule">${d.modules.map((m) => opt(m.module_no, `Modul ${m.module_no} · ${m.name}`, s ? s.module_no === m.module_no : false)).join('')}</select></div>
+      <div><label for="tDate">Tanggal training</label><input type="date" id="tDate" value="${s ? s.session_date : today()}" required></div></div>
+    <label for="tTrainer">Trainer (ketik nama)</label><input id="tTrainer" list="trnEmpList" value="${tr ? esc(empOpt(tr)) : ''}" required>
+    <label for="tLoc">Tempat</label><input id="tLoc" value="${esc(s ? s.location || '' : '')}" placeholder="mis. Ruang meeting kantor Balikpapan / online">
+    <label for="tNotes">Catatan</label><input id="tNotes" value="${esc(s ? s.notes || '' : '')}">`, s ? 'Simpan perubahan' : 'Buat sesi', async () => {
+    const tid = empIdOf($('tTrainer').value);
+    if (!tid) throw new Error('Pilih trainer dari daftar');
+    const r = await api('fin_save_training_session', { p_session_id: s ? s.session_id : null, p_module_no: Number($('tModule').value),
+      p_session_date: $('tDate').value, p_trainer_id: tid, p_location: fv('tLoc') || null, p_notes: fv('tNotes') || null });
+    toast(s ? 'Sesi diperbarui' : 'Sesi dibuat, lanjut daftarkan peserta');
+    if (!s) trnReopen(r.session_id);
+  });
+}
+
+// Peserta sesi (admin): daftar, nilai post-test otomatis, checklist praktik, reset, hapus, tambah peserta
+function trnPeopleForm(s) {
+  const d = cache.trn, mod = trnMod(s.module_no), maxA = num(d.max_attempts);
+  const taken = new Set(s.results.map((r) => r.employee_id));
+  const rows = s.results.length ? s.results.map((r) => `<tr><td>${esc(r.employee_name)}</td>
+      <td class="num">${r.score == null ? '<span class="muted">—</span>' : `<b>${num(r.score)}</b>`}<div class="small muted">${r.attempts_used}/${maxA} percobaan</div></td>
+      <td class="center">${r.practice_ok ? '<span class="badge ok">Lulus</span>' : `<span class="small">${trnPracCount(r, s.module_no)}</span>`}</td>
+      <td>${r.passed ? (r.revoked_at ? '<span class="badge">Dicabut</span>' : `<span class="badge ok">Lulus</span><div class="small muted">${esc(r.cert_no || '')}</div>`) : '<span class="badge amber">Belum</span>'}</td>
+      <td><div class="row-gap" style="flex-wrap:nowrap"><button type="button" class="btn primary small" data-trn-prac="${r.result_id}">Praktik</button>
+        ${!r.passed && r.attempts_any > 0 ? `<button type="button" class="btn ghost small" data-trn-reset="${r.result_id}">Reset post-test</button>` : ''}
+        ${r.cert_id && !r.revoked_at ? `<button type="button" class="btn ghost small" data-trn-cert="${r.cert_id}">Sertifikat</button>` : ''}
+        ${!r.cert_id && !r.attempts_any ? `<button type="button" class="btn ghost small" data-trn-del="${r.result_id}">Hapus</button>` : ''}</div></td></tr>`).join('')
+    : '<tr><td colspan="5" class="empty">Belum ada peserta</td></tr>';
+  const owe = (d.employees || []).filter((e) => trnNeeds(e, s.module_no) && !taken.has(e.id) && !(d.certs || []).some((c) => !c.revoked_at && c.employee_id === e.id && c.module_no === s.module_no));
+  openCash(`Peserta · Modul ${s.module_no} ${mod.name || ''}`, `${tgl(s.session_date)} · trainer ${s.trainer_name}. Nilai post-test dihitung server dari jawaban peserta (${num(d.quiz_count)} soal acak, ${num(d.quiz_minutes)} menit, maks ${maxA} percobaan). Lulus = nilai ≥ ${num(d.pass_score)} dan semua checklist praktik tercentang; sertifikat terbit otomatis.`, `
+    ${trnEmpList()}
+    <div class="scroll"><table class="rpt"><tr><th>Peserta</th><th class="num">Post-test</th><th class="center">Praktik</th><th>Hasil</th><th></th></tr>${rows}</table></div>
+    <div class="doc-box" style="margin-top:14px"><div class="doc-box-head"><b>Tambah peserta</b></div>
+      <div class="row-gap" style="flex-wrap:nowrap"><input id="tEmp" list="trnEmpList" placeholder="Ketik nama lalu Enter / klik Tambah" style="flex:1">
+        <button type="button" class="btn ghost small" id="tEmpAdd">Tambah</button></div>
+      ${owe.length ? `<button type="button" class="btn ghost small" id="tEmpOwe" style="margin-top:8px">+ Semua yang wajib modul ini (${owe.length} orang)</button>` : ''}
+      <div class="chips" id="tEmpChips" style="margin-top:10px"></div></div>`, 'Daftarkan peserta', async () => {
+    if (!pickList.length) throw new Error('Belum ada peserta yang dipilih. Ketik nama lalu klik Tambah.');
+    const r = await api('fin_enroll_training', { p_session_id: s.session_id, p_employee_ids: pickList.map((e) => e.id) });
+    toast(`${r.added} peserta didaftarkan`);
+    trnReopen(s.session_id);
+  });
+  const pickList = [];
+  const draw = () => {
+    $('tEmpChips').innerHTML = pickList.length ? pickList.map((e, i) => `<span class="code-chip">${esc(e.name)} <button type="button" class="btn ghost small" data-chip-del="${i}" aria-label="Hapus ${esc(e.name)}">×</button></span>`).join('')
+      : '<span class="small muted">Belum ada yang dipilih.</span>';
+  };
+  const add = (e) => { if (e && !taken.has(e.id) && !pickList.some((x) => x.id === e.id)) pickList.push(e); };
+  const addTyped = () => {
+    const id = empIdOf($('tEmp').value), e = (d.employees || []).find((x) => x.id === id);
+    if (!e) { $('cashMsg').textContent = 'Pilih nama dari daftar'; return; }
+    if (taken.has(e.id)) { $('cashMsg').textContent = `${e.name} sudah terdaftar di sesi ini`; return; }
+    $('cashMsg').textContent = ''; add(e); $('tEmp').value = ''; draw();
+  };
+  $('tEmpAdd').addEventListener('click', addTyped);
+  $('tEmp').addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); addTyped(); } });
+  if ($('tEmpOwe')) $('tEmpOwe').addEventListener('click', () => { owe.forEach(add); draw(); });
+  $('tEmpChips').addEventListener('click', (ev) => { const b = ev.target.closest('[data-chip-del]'); if (b) { pickList.splice(Number(b.dataset.chipDel), 1); draw(); } });
+  draw();
+}
+
+function trnPracticeForm(s, r) {
+  const items = trnActiveItems(s.module_no);
+  openCash(`Checklist praktik · ${r.employee_name}`, `Modul ${s.module_no} · ${trnMod(s.module_no).name}. Centang langkah yang sudah dipraktikkan peserta di sistem dengan benar. Nilai post-test: ${r.score == null ? 'belum mengerjakan' : num(r.score)}.`, `
+    ${items.length ? items.map((i) => `<label class="row-gap" style="flex-wrap:nowrap;font-weight:400;margin:8px 0"><input type="checkbox" data-prac-item="${i.item_id}" ${r.practice && r.practice[String(i.item_id)] === true ? 'checked' : ''} style="width:auto">
+      <span>${i.seq}. ${esc(i.label)}</span></label>`).join('') : '<p class="muted">Checklist modul ini masih kosong. Isi dulu lewat "Checklist praktik" di tabel Bank soal.</p>'}
+    <label for="tPNotes">Catatan trainer</label><input id="tPNotes" value="${esc(r.notes || '')}">`, items.length ? 'Simpan checklist' : '', async () => {
+    const obj = {};
+    document.querySelectorAll('#cashFields [data-prac-item]').forEach((c) => { obj[c.dataset.pracItem] = c.checked; });
+    const x = await api('fin_set_training_practice', { p_result_id: r.result_id, p_items: obj, p_notes: fv('tPNotes') || null });
+    toast(x.passed ? `Lulus · sertifikat ${x.cert_no} terbit` : x.practice_ok ? 'Praktik lulus · menunggu nilai post-test' : 'Checklist tersimpan');
+    trnReopen(s.session_id);
+  });
+}
+
+// ---- post-test peserta ----
+const trnAns = {};
+let trnTimer = null;
+async function trnStartQuiz(resultId) {
+  const q = await api('fin_start_training_quiz', { p_result_id: Number(resultId) });
+  const my = (cache.trn.my_sessions || []).find((x) => x.result_id === Number(resultId)) || {};
+  const ans = trnAns[q.attempt_id] || (trnAns[q.attempt_id] = new Array(q.total).fill(null));
+  const skew = Date.now() - new Date(q.server_now).getTime(), end = new Date(q.expires_at).getTime() + skew;
+  const letters = ['A', 'B', 'C', 'D'];
+  openCash(`Post-test · Modul ${my.module_no || ''} ${my.module_name || ''}`, `${q.total} soal pilihan ganda. Nilai lulus ${num(cache.trn.pass_score)}. Jawaban dinilai otomatis saat dikirim; bila waktu habis jawaban terkirim sendiri. Menutup jendela ini tidak menghentikan waktu.`, `
+    <div class="qz-bar"><span>Sisa waktu <b id="qzTimer">--:--</b></span><span id="qzCount"></span></div>
+    <div id="qzBody">${q.questions.map((it) => `<fieldset class="qz-q"><legend><b>${it.no}.</b> ${esc(it.question)}</legend>
+      ${it.options.map((o, k) => `<label class="qz-opt"><input type="radio" name="qz${it.no}" value="${k}" ${ans[it.no - 1] === k ? 'checked' : ''}><span><b>${letters[k]}.</b> ${esc(o)}</span></label>`).join('')}</fieldset>`).join('')}</div>`,
+    'Kirim jawaban', async () => {
+      const blank = ans.filter((a) => a == null).length;
+      if (blank && Date.now() < end && !confirm(`${blank} soal belum dijawab dan akan dihitung salah. Kirim sekarang?`)) throw new Error('Pengiriman dibatalkan. Lengkapi jawaban dulu.');
+      clearInterval(trnTimer);
+      const r = await api('fin_submit_training_quiz', { p_attempt_id: q.attempt_id, p_answers: ans });
+      delete trnAns[q.attempt_id];
+      setTimeout(() => trnQuizResult(r, my), 80);
+    });
+  const count = () => { $('qzCount').textContent = `${ans.filter((a) => a != null).length} / ${q.total} terjawab`; };
+  $('qzBody').addEventListener('change', (ev) => { const m = ev.target.name && ev.target.name.match(/^qz(\d+)$/); if (m) { ans[Number(m[1]) - 1] = Number(ev.target.value); count(); } });
+  count();
+  clearInterval(trnTimer);
+  const tick = () => {
+    if (!$('qzTimer') || !$('cashDialog').open) { clearInterval(trnTimer); return; }
+    const left = Math.max(0, Math.round((end - Date.now()) / 1000));
+    $('qzTimer').textContent = `${String(Math.floor(left / 60)).padStart(2, '0')}:${String(left % 60).padStart(2, '0')}`;
+    $('qzTimer').style.color = left <= 60 ? 'var(--danger)' : '';
+    if (left <= 0) { clearInterval(trnTimer); toast('Waktu habis, jawaban dikirim'); $('cashForm').requestSubmit(); }
+  };
+  tick(); trnTimer = setInterval(tick, 1000);
+}
+function trnQuizResult(r, my) {
+  const ok = r.quiz_passed;
+  openCash(ok ? 'Post-test lulus' : 'Post-test belum lulus', `Modul ${my.module_no || ''} ${my.module_name || ''}`, `
+    <div class="kpis" style="margin:0"><div class="kpi${ok ? '' : ' alert'}"><div class="k-label">Nilai percobaan ini</div><div class="k-val">${num(r.score)}</div><div class="k-sub">${r.correct} dari ${r.total} benar · lulus ≥ ${num(r.pass_score)}</div></div>
+      <div class="kpi"><div class="k-label">Nilai terbaik</div><div class="k-val">${num(r.best)}</div><div class="k-sub">${r.practice_ok ? 'Praktik sudah lulus' : 'Praktik menunggu trainer'}</div></div></div>
+    <p style="margin-top:14px">${r.passed ? `Selamat, Anda lulus modul ini. Sertifikat <b>${esc(r.cert_no || '')}</b> sudah terbit dan bisa dicetak di "Sertifikat saya".`
+      : ok ? 'Post-test lulus. Sertifikat terbit otomatis setelah trainer mencentang semua checklist praktik Anda.'
+      : 'Pelajari lagi materi modul ini, lalu coba lagi bila masih ada sisa percobaan. Bila percobaan habis, hubungi trainer untuk remedial.'}</p>`, '', null);
+}
+
+async function trnBankForm(no) {
+  const list = await api('fin_training_questions', { p_module_no: no });
+  const m = trnMod(no), act = list.filter((x) => x.is_active).length;
+  openCash(`Bank soal · Modul ${no} ${m.name || ''}`, `${act} soal aktif · tiap post-test mengambil ${num(cache.trn.quiz_count)} soal acak dan urutan pilihannya diacak. Soal nonaktif tidak dipakai lagi.`, `
+    <div class="row-gap" style="margin-bottom:10px"><button type="button" class="btn primary small" data-trn-q="new" data-mod="${no}">+ Soal</button></div>
+    <div class="scroll"><table class="rpt"><tr><th>#</th><th>Soal</th><th>Kunci</th><th>Status</th><th></th></tr>
+    ${list.length ? list.map((x, i) => `<tr><td>${i + 1}</td><td>${esc(x.question)}</td><td class="small">${'ABCD'[x.answer_idx]}. ${esc(x.options[x.answer_idx])}</td>
+      <td>${x.is_active ? '<span class="badge ok">Aktif</span>' : '<span class="badge">Nonaktif</span>'}</td>
+      <td><button type="button" class="btn ghost small" data-trn-q="${x.question_id}" data-mod="${no}">Ubah</button></td></tr>`).join('') : '<tr><td colspan="5" class="empty">Belum ada soal</td></tr>'}</table></div>`, '', null);
+  cache.trnBank = { no, list };
+}
+function trnQuestionForm(no, x) {
+  const o = x ? x.options : ['', '', '', ''];
+  openCash(x ? 'Ubah soal' : 'Soal baru', `Modul ${no} · ${trnMod(no).name}. Pilih satu kunci jawaban yang benar.`, `
+    <label for="tQ">Pertanyaan</label><textarea id="tQ" rows="3" required>${esc(x ? x.question : '')}</textarea>
+    ${o.map((v, k) => `<label for="tO${k}">Pilihan ${'ABCD'[k]}</label><div class="row-gap" style="flex-wrap:nowrap"><input type="radio" name="tAns" value="${k}" ${x && x.answer_idx === k ? 'checked' : ''} style="width:auto" aria-label="Kunci ${'ABCD'[k]}"><input id="tO${k}" value="${esc(v)}" required style="flex:1"></div>`).join('')}
+    <p class="small muted">Bulatan di kiri = kunci jawaban.</p>
+    <label for="tExp">Penjelasan (opsional, untuk trainer)</label><input id="tExp" value="${esc(x ? x.explanation || '' : '')}">
+    <label class="row-gap" style="flex-wrap:nowrap;font-weight:400;margin-top:10px"><input type="checkbox" id="tAct" ${!x || x.is_active ? 'checked' : ''} style="width:auto"> Soal aktif</label>`, 'Simpan soal', async () => {
+    const k = document.querySelector('#cashFields input[name=tAns]:checked');
+    if (!k) throw new Error('Pilih kunci jawaban (bulatan di kiri pilihan)');
+    await api('fin_save_training_question', { p_question_id: x ? x.question_id : null, p_module_no: no, p_question: fv('tQ'),
+      p_options: [0, 1, 2, 3].map((i) => fv('tO' + i)), p_answer_idx: Number(k.value), p_explanation: fv('tExp') || null, p_is_active: $('tAct').checked });
+    toast('Soal tersimpan');
+    setTimeout(() => trnBankForm(no).catch((e) => toast(e.message, true)), 80);
+  });
+}
+function trnChecklistForm(no) {
+  const items = trnActiveItems(no);
+  const row = (i) => `<div class="row-gap trn-ci" style="flex-wrap:nowrap;margin:6px 0" data-item-id="${i ? i.item_id : ''}"><input value="${esc(i ? i.label : '')}" placeholder="Langkah praktik" style="flex:1" aria-label="Langkah praktik">
+    <button type="button" class="btn ghost small" data-ci-del aria-label="Hapus langkah">×</button></div>`;
+  openCash(`Checklist praktik · Modul ${no} ${trnMod(no).name}`, 'Langkah yang harus dipraktikkan peserta di sistem. Menambah langkah membuat peserta yang sudah lulus perlu dicentang lagi (sertifikatnya dicabut sementara).', `
+    <div id="tCiList">${(items.length ? items : [null]).map(row).join('')}</div>
+    <button type="button" class="btn ghost small" id="tCiAdd" style="margin-top:6px">+ Langkah</button>`, 'Simpan checklist', async () => {
+    const arr = [...document.querySelectorAll('#tCiList .trn-ci')].map((d) => ({ item_id: d.dataset.itemId ? Number(d.dataset.itemId) : null, label: d.querySelector('input').value.trim() })).filter((x) => x.label);
+    if (!arr.length) throw new Error('Isi minimal satu langkah');
+    const before = items.map((i) => i.item_id), keep = arr.filter((x) => x.item_id).map((x) => x.item_id);
+    if ((arr.some((x) => !x.item_id) || before.some((id) => !keep.includes(id))) && !confirm('Checklist berubah. Status praktik semua peserta modul ini dihitung ulang; yang belum mencentang langkah baru menjadi belum lulus. Lanjut?')) throw new Error('Dibatalkan');
+    await api('fin_save_training_check_items', { p_module_no: no, p_items: arr });
+    toast('Checklist tersimpan');
+  });
+  $('tCiAdd').addEventListener('click', () => { $('tCiList').insertAdjacentHTML('beforeend', row(null)); $('tCiList').lastElementChild.querySelector('input').focus(); });
+  $('tCiList').addEventListener('click', (ev) => { const b = ev.target.closest('[data-ci-del]'); if (b) b.closest('.trn-ci').remove(); });
+}
+
+async function printTrainingCert(id) {
+  const [c] = await Promise.all([api('fin_training_cert', { p_cert_id: Number(id) }), loadPdfLib()]);
+  const logo = await logoDataUrl().catch(() => null);
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({ unit: 'mm', format: 'a4', orientation: 'landscape' });
+  const W = 297, H = 210;
+  const INK = [20, 22, 25], MUTED = [90, 94, 102], BRAND = [217, 78, 52], LINE = [201, 196, 184], PAPER = [248, 247, 244];
+  const txt = (t, x, y, o = {}) => { doc.setFont(o.mono ? 'courier' : 'helvetica', o.bold ? 'bold' : 'normal'); doc.setFontSize(o.size || 10); doc.setTextColor(...(o.color || INK)); doc.text(String(t ?? ''), x, y, o.align ? { align: o.align } : undefined); };
+  doc.setFillColor(...PAPER); doc.rect(0, 0, W, H, 'F');
+  doc.setDrawColor(...INK); doc.setLineWidth(0.5); doc.rect(7, 7, W - 14, H - 14);
+  doc.setDrawColor(...LINE); doc.setLineWidth(0.25); doc.rect(9, 9, W - 18, H - 18);
+  doc.setFillColor(...BRAND); doc.rect(9, 9, 4.8, H - 18, 'F');
+  const L = 27;
+  if (logo) doc.addImage(logo, 'PNG', L, 18, 15, 15);
+  txt('PT Bilal Mitra Aryatama', L + 19, 24, { bold: true, size: 12 });
+  txt('SmartFin · Smart Financial System', L + 19, 29.5, { size: 9, color: MUTED });
+  txt('No. ' + c.cert_no, W - 22, 24, { mono: true, size: 9, color: MUTED, align: 'right' });
+  txt('SERTIFIKAT KOMPETENSI', L, 50, { bold: true, size: 10, color: BRAND });
+  txt('Training Pengguna SmartFin', L, 62, { bold: true, size: 26 });
+  txt('Diberikan kepada', L, 76, { size: 11, color: MUTED });
+  txt(doc.splitTextToSize(c.employee_name, 200)[0], L, 89, { bold: true, size: 24 });
+  doc.setDrawColor(...INK); doc.setLineWidth(0.5); doc.line(L, 93, L + 138, 93);
+  txt([c.position, c.department].filter(Boolean).join(' · ') || ' ', L, 99.5, { size: 10, color: MUTED });
+  txt('telah mengikuti dan dinyatakan lulus training penggunaan aplikasi SmartFin untuk modul:', L, 112, { size: 11 });
+  txt(`Modul ${c.module_no}`, L, 124, { mono: true, bold: true, size: 13, color: BRAND });
+  txt(c.module_name, L + 26, 124, { bold: true, size: 18 });
+  // detail
+  const det = [['TANGGAL TRAINING', wita(c.session_date)], ['NILAI POST-TEST', `${num(c.score)} / 100`], ['PRAKTIK DI SISTEM', 'Lulus'], ['KODE AKSES TERKAIT', (TRN_NEED[c.module_no] || {}).label || '-']];
+  det.forEach(([k, v], i) => { const x = L + (i % 2) * 52, y = 152 + Math.floor(i / 2) * 13; txt(k, x, y, { size: 7.5, color: MUTED }); txt(v, x, y + 5, { bold: true, size: 10 }); });
+  // tanda tangan
+  const sig = (x, name, role) => { doc.setDrawColor(...INK); doc.setLineWidth(0.3); doc.line(x, 174, x + 48, 174); txt(name, x + 24, 180, { bold: true, size: 10, align: 'center' }); txt(role, x + 24, 185, { size: 8.5, color: MUTED, align: 'center' }); };
+  sig(140, c.trainer_name, 'Trainer SmartFin');
+  sig(196, c.director_name || '', 'Director');
+  // QR
+  const qr = window.qrcode(0, 'M'); qr.addData(verifyUrl(c.sign_code)); qr.make();
+  const n = qr.getModuleCount(), qs = 26, cell = qs / n, qx = W - 22 - qs, qy = 147;
+  doc.setFillColor(255, 255, 255); doc.rect(qx - 2, qy - 2, qs + 4, qs + 4, 'F');
+  doc.setFillColor(0, 0, 0);
+  for (let r = 0; r < n; r++) for (let k = 0; k < n; k++) if (qr.isDark(r, k)) doc.rect(qx + k * cell, qy + r * cell, cell + 0.02, cell + 0.02, 'F');
+  txt('Pindai untuk verifikasi', qx + qs / 2, qy + qs + 6, { size: 7, color: MUTED, align: 'center' });
+  txt(c.sign_code, qx + qs / 2, qy + qs + 10, { mono: true, size: 6.5, color: MUTED, align: 'center' });
+  if (c.revoked_at) { doc.setTextColor(180, 53, 42); doc.setFont('helvetica', 'bold'); doc.setFontSize(60); doc.text('DICABUT', W / 2, H / 2, { align: 'center', angle: 20 }); }
+  txt(`Dokumen elektronik SmartFin · terbit ${wita(c.issued_at)}`, L, H - 13, { size: 7, color: MUTED });
+  doc.save(`${c.cert_no.replace(/\//g, '-')}_${c.employee_name.replace(/[^A-Za-z0-9]+/g, '_')}.pdf`);
+  return c;
+}
+
+$('newTrnBtn').addEventListener('click', () => cache.trn && trnSessionForm(null));
+$('trnCfgBtn').addEventListener('click', () => {
+  const d = cache.trn; if (!d) return;
+  openCash('Pengaturan Training', 'Nilai lulus dan aturan post-test berlaku untuk percobaan berikutnya. Sertifikat lama tidak berubah.', `
+    <div class="row2"><div><label for="tPass">Nilai lulus post-test (0–100)</label><input id="tPass" inputmode="decimal" value="${num(d.pass_score)}" required></div>
+      <div><label for="tDir">Nama Director (penanda tangan)</label><input id="tDir" value="${esc(d.director_name || '')}" placeholder="Kosong = tertulis Director saja"></div></div>
+    <div class="row2"><div><label for="tQc">Jumlah soal per post-test (5–50)</label><input id="tQc" inputmode="numeric" value="${num(d.quiz_count)}" required></div>
+      <div><label for="tQm">Batas waktu (menit, 5–180)</label><input id="tQm" inputmode="numeric" value="${num(d.quiz_minutes)}" required></div></div>
+    <label for="tQa">Maksimal percobaan per peserta per sesi (1–10)</label><input id="tQa" inputmode="numeric" value="${num(d.max_attempts)}" required>`, 'Simpan', async () => {
+    await api('fin_save_training_config', { p_pass_score: Number(fv('tPass').replace(',', '.')), p_director_name: fv('tDir'),
+      p_quiz_count: parseInt(fv('tQc'), 10), p_quiz_minutes: parseInt(fv('tQm'), 10), p_max_attempts: parseInt(fv('tQa'), 10) });
+    toast('Pengaturan training tersimpan');
+  });
+});
+$('trnSearch').addEventListener('input', () => renderTraining(cache.trn));
+$('trnScope').addEventListener('change', () => renderTraining(cache.trn));
+$('page-training').addEventListener('click', async (ev) => {
+  const d = cache.trn; if (!d) return;
+  const t = (attr) => ev.target.closest(`[${attr}]`);
+  const ses = (id) => (d.sessions || []).find((x) => String(x.session_id) === String(id));
+  let el;
+  if ((el = t('data-trn-results'))) trnPeopleForm(ses(el.dataset.trnResults));
+  else if ((el = t('data-trn-edit'))) trnSessionForm(ses(el.dataset.trnEdit));
+  else if ((el = t('data-trn-quiz'))) {
+    el.disabled = true;
+    try { await trnStartQuiz(el.dataset.trnQuiz); } catch (e) { toast(e.message, true); loadTraining(); } finally { el.disabled = false; }
+  }
+  else if ((el = t('data-trn-bank'))) { el.disabled = true; try { await trnBankForm(Number(el.dataset.trnBank)); } catch (e) { toast(e.message, true); } finally { el.disabled = false; } }
+  else if ((el = t('data-trn-ci'))) trnChecklistForm(Number(el.dataset.trnCi));
+  else if ((el = t('data-trn-gate'))) {
+    const m = d.modules.find((x) => String(x.module_no) === el.dataset.trnGate), on = el.dataset.on === '1', p = Number(el.dataset.pending || 0);
+    const msg = on ? `Nyalakan gerbang Modul ${m.module_no} (${m.name})? Setelah ini, approval modul tersebut DITOLAK untuk akun yang belum lulus training.${p ? `\n\nPerhatian: masih ada ${p} pemegang kode approval yang belum lulus.` : ''}`
+      : `Matikan gerbang Modul ${m.module_no} (${m.name})? Approval tidak lagi mewajibkan sertifikat.`;
+    if (!confirm(msg)) return;
+    el.disabled = true;
+    try { await api('fin_set_training_gate', { p_module_no: m.module_no, p_on: on }); toast(`Gerbang Modul ${m.module_no} ${on ? 'dinyalakan' : 'dimatikan'}`); loadTraining(); }
+    catch (e) { toast(e.message, true); el.disabled = false; }
+  }
+});
+document.addEventListener('click', async (ev) => {
+  const b = ev.target.closest('[data-trn-cert]');
+  if (b) {
+    b.disabled = true; const old = b.textContent; b.textContent = 'Menyiapkan…';
+    try { const c = await printTrainingCert(b.dataset.trnCert); toast(`${c.cert_no} diunduh`); }
+    catch (e) { toast(e.message, true); }
+    finally { b.disabled = false; b.textContent = old; }
+    return;
+  }
+  const inDlg = (attr) => ev.target.closest(`#cashFields [${attr}]`);
+  const sesOf = (rid) => (cache.trn.sessions || []).find((x) => x.results.some((r) => String(r.result_id) === String(rid)));
+  let el;
+  if ((el = inDlg('data-trn-prac'))) {
+    const s = sesOf(el.dataset.trnPrac); if (s) trnPracticeForm(s, s.results.find((r) => String(r.result_id) === el.dataset.trnPrac));
+  } else if ((el = inDlg('data-trn-reset'))) {
+    const s = sesOf(el.dataset.trnReset), r = s.results.find((x) => String(x.result_id) === el.dataset.trnReset);
+    if (!confirm(`Reset post-test ${r.employee_name}? Semua percobaan sebelumnya dibatalkan dan peserta mendapat jatah ${num(cache.trn.max_attempts)} percobaan baru (remedial).`)) return;
+    try { await api('fin_reset_training_attempts', { p_result_id: r.result_id }); toast('Post-test direset'); trnReopen(s.session_id); } catch (e) { toast(e.message, true); }
+  } else if ((el = inDlg('data-trn-del'))) {
+    if (!confirm('Hapus peserta ini dari sesi?')) return;
+    const s = sesOf(el.dataset.trnDel);
+    try { await api('fin_remove_training_participant', { p_result_id: Number(el.dataset.trnDel) }); toast('Peserta dihapus'); trnReopen(s.session_id); } catch (e) { toast(e.message, true); }
+  } else if ((el = inDlg('data-trn-q'))) {
+    const no = Number(el.dataset.mod), x = el.dataset.trnQ === 'new' ? null : (cache.trnBank.list || []).find((q) => String(q.question_id) === el.dataset.trnQ);
+    trnQuestionForm(no, x);
+  }
+});
+
+const loaders = { training: loadTraining, panduan: () => {}, dana: loadDana, pajak: loadPajak, payroll: loadPayroll, ar: loadAR, laporan: loadLaporan, dashboard: loadDashboard, ap: loadAP, bayar: loadBayar, bank: loadBank, kas: loadKas, jurnal: loadJurnal, budget: loadBudget, aset: loadAset };
 
 // ---------- start ----------
 (function init() {

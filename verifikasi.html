@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Verifikasi Tanda Tangan · SmartFin BIMA</title>
+<title>Verifikasi Dokumen · SmartFin BIMA</title>
 <meta name="robots" content="noindex">
 <link rel="icon" href="icons/favicon-32.png">
 <style>
@@ -34,9 +34,9 @@ h2{font-size:14px;margin:20px 0 10px;color:var(--muted);text-transform:uppercase
 </head>
 <body>
 <div class="wrap">
-  <div class="brand"><img src="logo-bima.png" alt="Logo BIMA"><div><b>Verifikasi Tanda Tangan Digital</b><span>SmartFin · Bilal Mitra Aryatama</span></div></div>
+  <div class="brand"><img src="logo-bima.png" alt="Logo BIMA"><div><b>Verifikasi Dokumen Digital</b><span>SmartFin · Bilal Mitra Aryatama</span></div></div>
   <div class="card" id="out"><div class="load">Memeriksa kode…</div></div>
-  <div class="foot">Halaman ini membaca langsung dari database SmartFin. Cocokkan nomor bukti, nilai, dan nama penandatangan dengan dokumen yang Anda pegang.</div>
+  <div class="foot">Halaman ini membaca langsung dari database SmartFin. Cocokkan nomor dokumen, nama, dan isi dengan dokumen yang Anda pegang.</div>
 </div>
 <script>
 const SUPABASE_URL = 'https://nhmpwjriextmbotmvvbu.supabase.co';
@@ -69,6 +69,24 @@ const rp = (n) => 'Rp ' + Number(n || 0).toLocaleString('id-ID', { maximumFracti
     if (!res.ok) throw new Error();
     const d = await res.json();
     if (!d || !d.found) { out.append(status('bad', 'Tidak ditemukan', 'Kode ' + code + ' tidak terdaftar di SmartFin. Dokumen ini patut dicurigai.')); return; }
+    if (d.kind === 'TRAINING') {
+      out.append(d.valid
+        ? status('ok', 'Sertifikat sah', `${d.name} · Modul ${d.module_no} ${d.module_name}`)
+        : status('bad', 'Sertifikat dicabut', 'Sertifikat ini terdaftar, tetapi sudah dicabut sejak ' + wita(d.revoked_at) + '.'));
+      const dl = el('dl');
+      const row = (k, v, cls) => { dl.append(el('dt', null, k), el('dd', cls, v || '-')); };
+      row('No. sertifikat', d.cert_no);
+      row('Nama', d.name);
+      row('Jabatan', [d.position, d.department].filter(Boolean).join(' · '));
+      row('Modul', `Modul ${d.module_no} · ${d.module_name}`);
+      row('Tanggal training', wita(d.session_date, true));
+      row('Trainer', d.trainer_name);
+      row('Director', d.director_name || 'Director');
+      row('Terbit', wita(d.issued_at));
+      row('Kode QR ini', code, 'code');
+      out.append(dl);
+      return;
+    }
     out.append(d.valid
       ? status('ok', 'Tanda tangan sah', `${d.name} · ${d.role}`)
       : status('warn', 'Tidak berlaku', 'Tanda tangan terdaftar, tetapi transaksi sumbernya sudah tidak berstatus final.'));

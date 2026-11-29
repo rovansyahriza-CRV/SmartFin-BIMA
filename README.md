@@ -35,6 +35,7 @@ Smart Financial System BIMA. Sistem ini terintegrasi dengan **SMMS** (material &
 | `sql/migrations/016_funding.sql` | Pendanaan: pinjaman bank / non-bank (modal kerja, leasing), jadwal angsuran, bunga per proyek, arus kas pendanaan | ✅ Sudah dijalankan (28 Nov 2026) |
 | `sql/migrations/017_voucher_signature.sql` | Bukti Bank Keluar (BBK) PDF dengan QR tanda tangan digital + halaman verifikasi publik `verifikasi.html` | ✅ Sudah dijalankan (28 Nov 2026) |
 | `sql/migrations/018_invoice_cancel_recheck.sql` | Hutang Vendor: batalkan invoice yang belum di-approve, cek ulang status, cek ulang otomatis saat penerimaan SMMS berubah | ✅ Sudah dijalankan (28 Nov 2026) |
+| `sql/migrations/019_training.sql` | Training & Sertifikat: sesi per modul, post-test pilihan ganda dinilai otomatis + checklist praktik, bank soal, sertifikat ber-QR otomatis, gerbang approval per modul | ✅ Sudah dijalankan (29 Nov 2026) |
 
 ### Rencana jurnal otomatis (migration 002)
 
@@ -329,3 +330,27 @@ Tombol **Cetak BBK** muncul di transaksi uang keluar yang sudah selesai:
 - **Otomatis**: setiap penerimaan barang di SMMS ditambah / diubah / dihapus, invoice terbuka di baris PO itu dicek ulang. Kalau cek ulang gagal, transaksi SMMS tetap jalan dan error dicatat di `finance.auto_journal_error` (`RECHECK`).
 - Nomor invoice ganda dari vendor yang sama ditolak dengan pesan jelas (kecuali yang lama sudah dibatalkan).
 
+### Training & sertifikat (migration 019)
+
+Menu **Bantuan → Training & Sertifikat** (semua user).
+
+- **Admin training / trainer** (`FIN-TRN` atau ALL): buat sesi per modul (1–7), daftarkan peserta (bisa banyak sekaligus,
+  ada tombol "semua yang wajib modul ini"), lalu centang **checklist praktik** tiap peserta. Nilai post-test tidak diinput manual.
+- **Post-test otomatis** (peserta, dari akun sendiri): tombol *Mulai post-test* di "Sesi & post-test saya". Server mengambil
+  **10 soal acak** dari bank soal modul dan mengacak urutan pilihannya; kunci jawaban tidak pernah dikirim ke browser.
+  Batas waktu **20 menit** (lewat waktu = terkirim otomatis / nilai 0), maks **3 percobaan**, nilai = persentase benar,
+  yang dipakai nilai terbaik. Percobaan habis → trainer menekan *Reset post-test* (remedial).
+- **Lulus** = nilai post-test ≥ nilai lulus (default **70**) **dan** semua langkah checklist praktik tercentang → sertifikat terbit
+  otomatis: nomor `SF-TRN/yyyy/mm/nnnn` dan kode QR `SF-` + 16 hex. Bila checklist modul ditambah langkah, peserta yang belum
+  dicentang langkah baru jadi belum lulus (sertifikat dicabut sementara) sampai dicentang lagi.
+- **Bank soal & checklist** (FIN-TRN/ALL): per modul, tambah/ubah/nonaktifkan soal (4 pilihan, 1 kunci) dan atur langkah praktik.
+  Migration mengisi awal 12 soal + 4–5 langkah per modul (hanya bila tabel masih kosong). Post-test tidak bisa dimulai bila soal
+  aktif modul itu kurang dari jumlah soal per post-test.
+- **Semua user**: lihat & cetak sertifikat miliknya (PDF A4 landscape, ttd Trainer + Director, QR ke `verifikasi.html`).
+- **Rekap karyawan × modul**: "Wajib" = punya kode menu dan kode approval modul itu (lihat `TRN_NEED` di `app.js`) tapi belum lulus.
+- **Gerbang approval (Opsi B)**: tiap fungsi approval dipetakan ke modul di `finance.training_gate`. Bila gerbang modul dinyalakan
+  (hanya ALL), `finance.check_session` menolak approval dari akun tanpa sertifikat aktif modul itu. Default semua gerbang **mati**;
+  akun ALL dikecualikan. Fungsi approval yang belum punya modul (Budget, pelepasan aset, posting jurnal) tidak digerbang.
+- **Pengaturan** (ALL): nilai lulus, nama Director, jumlah soal, batas menit, maks percobaan (`finance.setting`:
+  `training_pass_score`, `training_director_name`, `training_quiz_count`, `training_quiz_minutes`, `training_quiz_max_attempts`).
+- `verifikasi.html` kini membaca QR BBK maupun sertifikat.
