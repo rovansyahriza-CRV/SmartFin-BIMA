@@ -2500,6 +2500,7 @@ function trnPeopleForm(s) {
       <td class="center">${r.practice_ok ? '<span class="badge ok">Lulus</span>' : `<span class="small">${trnPracCount(r, s.module_no)}</span>`}</td>
       <td>${r.passed ? (r.revoked_at ? '<span class="badge">Dicabut</span>' : `<span class="badge ok">Lulus</span><div class="small muted">${esc(r.cert_no || '')}</div>`) : '<span class="badge amber">Belum</span>'}</td>
       <td><div class="row-gap" style="flex-wrap:nowrap"><button type="button" class="btn primary small" data-trn-prac="${r.result_id}">Praktik</button>
+        <button type="button" class="btn ghost small" data-trn-inv="${r.result_id}" title="Unduh surat undangan resmi (PDF)">Undangan</button>
         ${!r.passed && r.attempts_any > 0 ? `<button type="button" class="btn ghost small" data-trn-reset="${r.result_id}">Reset post-test</button>` : ''}
         ${r.cert_id && !r.revoked_at ? `<button type="button" class="btn ghost small" data-trn-cert="${r.cert_id}">Sertifikat</button>` : ''}
         ${!r.cert_id && !r.attempts_any ? `<button type="button" class="btn ghost small" data-trn-del="${r.result_id}">Hapus</button>` : ''}</div></td></tr>`).join('')
@@ -2507,6 +2508,7 @@ function trnPeopleForm(s) {
   const owe = (d.employees || []).filter((e) => trnNeeds(e, s.module_no) && !taken.has(e.id) && !(d.certs || []).some((c) => !c.revoked_at && c.employee_id === e.id && c.module_no === s.module_no));
   openCash(`Peserta · Modul ${s.module_no} ${mod.name || ''}`, `${tgl(s.session_date)} · trainer ${s.trainer_name}. Nilai post-test dihitung server dari jawaban peserta (${num(d.quiz_count)} soal acak, ${num(d.quiz_minutes)} menit, maks ${maxA} percobaan). Lulus = nilai ≥ ${num(d.pass_score)} dan semua checklist praktik tercentang; sertifikat terbit otomatis.`, `
     ${trnEmpList()}
+    ${s.results.length ? `<div class="row-gap" style="justify-content:flex-end;margin-bottom:8px"><button type="button" class="btn ghost small" data-trn-inv-all="${s.session_id}">Undangan PDF semua peserta (${s.results.length})</button></div>` : ''}
     <div class="scroll"><table class="rpt"><tr><th>Peserta</th><th class="num">Post-test</th><th class="center">Praktik</th><th>Hasil</th><th></th></tr>${rows}</table></div>
     <div class="doc-box" style="margin-top:14px"><div class="doc-box-head"><b>Tambah peserta</b></div>
       <div class="row-gap" style="flex-wrap:nowrap"><input id="tEmp" list="trnEmpList" placeholder="Ketik nama lalu Enter / klik Tambah" style="flex:1">
@@ -2799,6 +2801,183 @@ async function printTrainingCert(id) {
   return c;
 }
 
+// ---- undangan training (PDF resmi per peserta) ----
+const INV_PREP = ['Akun SmartFin aktif dan sudah bisa login', 'Laptop dengan koneksi internet (browser Chrome/Edge terbaru)', 'Contoh dokumen transaksi sesuai modul (bila ada)'];
+const hariTgl = (d) => {
+  if (!d) return '';
+  const p = new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Makassar', weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' })
+    .formatToParts(new Date(/^\d{4}-\d{2}-\d{2}$/.test(d) ? d + 'T00:00:00+08:00' : d));
+  const g = (t) => (p.find((x) => x.type === t) || {}).value || '';
+  return `${g('weekday')}, ${g('day')} ${g('month')} ${g('year')}`;
+};
+const invNo = (s, idx, letterDate) => `UND-TRN/${letterDate.slice(0, 4)}/${letterDate.slice(5, 7)}/${String(s.session_id).padStart(4, '0')}-${String(idx + 1).padStart(2, '0')}`;
+
+function trnInviteForm(s, people) {
+  const d = cache.trn, mod = trnMod(s.module_no), key = 'trnInv:' + s.session_id;
+  let saved = {}; try { saved = JSON.parse(localStorage.getItem(key) || '{}'); } catch (e) { saved = {}; }
+  const v = Object.assign({ start: '09:00', end: '12:00', date: today(), signer: d.director_name || '', role: 'Director', contact: s.trainer_name || '', prep: INV_PREP.join('\n') }, saved);
+  const many = people.length > 1;
+  openCash(`Undangan · Modul ${s.module_no} ${mod.name || ''}`, `${hariTgl(s.session_date)} · ${s.location || 'tempat belum diisi'} · trainer ${s.trainer_name}. ` +
+    (many ? `${people.length} undangan PDF (satu per peserta) diunduh dalam satu file ZIP.` : `Undangan untuk ${people[0].employee_name}.`) + ' Isian di bawah diingat untuk sesi ini.', `
+    <div class="row2"><div><label for="iStart">Jam mulai</label><input type="time" id="iStart" value="${esc(v.start)}" required></div>
+      <div><label for="iEnd">Jam selesai</label><input type="time" id="iEnd" value="${esc(v.end)}" required></div></div>
+    <div class="row2"><div><label for="iDate">Tanggal surat</label><input type="date" id="iDate" value="${esc(v.date)}" required></div>
+      <div><label for="iContact">Narahubung</label><input id="iContact" value="${esc(v.contact)}" placeholder="mis. CRV · 0812xxxx"></div></div>
+    <div class="row2"><div><label for="iSigner">Penanda tangan</label><input id="iSigner" value="${esc(v.signer)}" required></div>
+      <div><label for="iRole">Jabatan</label><input id="iRole" value="${esc(v.role)}" required></div></div>
+    <label for="iPrep">Yang perlu dipersiapkan peserta (satu per baris)</label><textarea id="iPrep" rows="4">${esc(v.prep)}</textarea>`,
+  many ? `Unduh ${people.length} undangan (ZIP)` : 'Unduh undangan PDF', async () => {
+    const o = { start: fv('iStart'), end: fv('iEnd'), date: fv('iDate'), signer: fv('iSigner'), role: fv('iRole'), contact: fv('iContact'), prep: $('iPrep').value };
+    if (o.end <= o.start) throw new Error('Jam selesai harus setelah jam mulai');
+    try { localStorage.setItem(key, JSON.stringify(o)); } catch (e) { /* abaikan */ }
+    const btn = $('cashSubmit'), lbl = btn.textContent; btn.textContent = 'Menyiapkan…';
+    try { await printTrainingInvites(s, people, o); } finally { btn.textContent = lbl; }
+    toast(many ? `${people.length} undangan diunduh (ZIP)` : `Undangan ${people[0].employee_name} diunduh`);
+  });
+}
+
+async function printTrainingInvites(s, people, o) {
+  const needZip = people.length > 1;
+  await Promise.all([loadPdfLib(), needZip ? loadScript('https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js', () => window.JSZip) : null]);
+  const logo = await logoDataUrl().catch(() => null);
+  const fonts = await certFonts().catch(() => null);
+  const d = cache.trn, mod = trnMod(s.module_no);
+  const empById = new Map((d.employees || []).map((e) => [e.id, e]));
+  const fileName = (r) => `Undangan_Modul${s.module_no}_${String(r.employee_name).replace(/[^A-Za-z0-9]+/g, '_')}.pdf`;
+  const files = people.map((r) => {
+    const idx = Math.max(0, s.results.findIndex((x) => x.result_id === r.result_id));
+    const e = empById.get(r.employee_id) || {};
+    return { name: fileName(r), doc: buildInvitePdf({ s, mod, r, e, no: invNo(s, idx, o.date), o, d, logo, fonts }) };
+  });
+  if (!needZip) return files[0].doc.save(files[0].name);
+  const zip = new window.JSZip();
+  files.forEach((f) => zip.file(f.name, f.doc.output('arraybuffer')));
+  const blob = await zip.generateAsync({ type: 'blob' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = `Undangan_Training_Modul${s.module_no}_${s.session_date}.zip`;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+
+function buildInvitePdf({ s, mod, r, e, no, o, d, logo, fonts }) {
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({ unit: 'mm', format: 'a4' });
+  const W = 210, H = 297, L = 24, R = W - 22, CW = R - L;
+  const NAVY = [20, 33, 61], GOLD = [168, 130, 63], MUTED = [111, 106, 96], INK = [43, 43, 43], PAPER = [251, 246, 234];
+  const F = fonts ? { sb: ['CormorantSB', 'normal'], b: ['CormorantB', 'normal'], i: ['CormorantI', 'normal'] }
+    : { sb: ['times', 'bold'], b: ['times', 'bold'], i: ['times', 'italic'] };
+  if (fonts) Object.entries(fonts).forEach(([k, data]) => { doc.addFileToVFS(k + '.ttf', data); doc.addFont(k + '.ttf', k, 'normal'); });
+  F.sans = ['helvetica', 'normal']; F.sansB = ['helvetica', 'bold'];
+  const width = (t, f, size, cs = 0) => { doc.setFont(...f); doc.setFontSize(size); return doc.getTextWidth(t) + cs * Math.max(0, t.length - 1); };
+  const T = (t, x, y, f, size, color = INK, opt = {}) => {
+    t = String(t ?? ''); const cs = opt.cs || 0, w = width(t, f, size, cs);
+    const x0 = opt.align === 'center' ? x - w / 2 : opt.align === 'right' ? x - w : x;
+    doc.setTextColor(...color); doc.text(t, x0, y, cs ? { charSpace: cs } : undefined);
+    return w;
+  };
+  // paragraf rata kiri-kanan; kembalikan y baris berikutnya
+  const P = (t, y, size = 10, lh = 5, f = F.sans, color = INK, maxW = CW, x = L) => {
+    doc.setFont(...f); doc.setFontSize(size); doc.setTextColor(...color);
+    const lines = doc.splitTextToSize(t, maxW);
+    lines.forEach((ln, i) => doc.text(ln, x, y + i * lh, i < lines.length - 1 ? { maxWidth: maxW, align: 'justify' } : undefined));
+    return y + lines.length * lh;
+  };
+  const alpha = (a, fn) => { doc.saveGraphicsState(); doc.setGState(new doc.GState({ opacity: a, 'stroke-opacity': a })); fn(); doc.restoreGraphicsState(); };
+  const diamond = (x, y, r) => { doc.moveTo(x, y - r); doc.lineTo(x + r, y); doc.lineTo(x, y + r); doc.lineTo(x - r, y); doc.fill(); };
+
+  // kertas, pita, bingkai, sudut, watermark
+  doc.setFillColor(...PAPER); doc.rect(0, 0, W, H, 'F');
+  doc.setFillColor(...NAVY); doc.rect(0, 0, 4, H, 'F');
+  doc.setFillColor(...GOLD); doc.rect(4.6, 0, 0.7, H, 'F');
+  doc.setDrawColor(...GOLD); doc.setLineWidth(0.45); doc.rect(9, 9, W - 18, H - 18);
+  doc.setLineWidth(0.15); doc.rect(10.8, 10.8, W - 21.6, H - 21.6);
+  const corner = (ox, oy, sx, sy) => {
+    const k = 15 / 120, Q = (x, y) => [ox + sx * x * k, oy + sy * y * k];
+    doc.setDrawColor(...GOLD);
+    doc.setLineWidth(0.35); doc.moveTo(...Q(12, 46)); doc.curveTo(...Q(30, 46), ...Q(46, 30), ...Q(46, 12)); doc.stroke();
+    doc.setLineWidth(0.2); doc.moveTo(...Q(20, 38)); doc.curveTo(...Q(30, 36), ...Q(36, 30), ...Q(38, 20)); doc.stroke();
+    doc.setFillColor(...GOLD); doc.circle(...Q(24, 24), 4 * k, 'F');
+  };
+  corner(10.8, 10.8, 1, 1); corner(W - 10.8, 10.8, -1, 1); corner(10.8, H - 10.8, 1, -1); corner(W - 10.8, H - 10.8, -1, -1);
+  if (logo) alpha(0.03, () => doc.addImage(logo, 'PNG', W / 2 - 50, 140 - 50, 100, 99));
+
+  // kop
+  if (logo) doc.addImage(logo, 'PNG', L, 17, 14, 14);
+  T('PT Bilal Mitra Aryatama', L + 18, 23.5, F.b, 15, NAVY);
+  T('SMARTFIN · SMART FINANCIAL SYSTEM', L + 18, 28.6, F.sans, 6.8, MUTED, { cs: 0.5 });
+  T('UNDANGAN', R, 22.5, F.sansB, 7.5, GOLD, { cs: 1.6, align: 'right' });
+  T('Training Pengguna', R, 29, F.i, 14, NAVY, { align: 'right' });
+  doc.setDrawColor(...GOLD); doc.setLineWidth(0.5); doc.line(L, 35.5, R, 35.5);
+  doc.setLineWidth(0.15); doc.line(L, 36.6, R, 36.6);
+
+  // nomor, perihal, tanggal
+  let y = 46;
+  T(tglPanjang(o.date), R, y, F.sans, 9.5, INK, { align: 'right' });
+  [['Nomor', no], ['Lampiran', '-'], ['Perihal', `Undangan Training SmartFin — Modul ${s.module_no} ${mod.name || ''}`]].forEach(([k, val]) => {
+    T(k, L, y, F.sans, 9.5, MUTED); T(':', L + 20, y, F.sans, 9.5, MUTED);
+    k === 'Perihal' ? T(val, L + 23, y, F.sansB, 9.5, NAVY) : T(val, L + 23, y, F.sans, 9.5, INK);
+    y += 5;
+  });
+
+  // tujuan
+  y += 5;
+  T('Kepada Yth.', L, y, F.sans, 9.5, INK); y += 7;
+  T(r.employee_name, L, y, F.b, 17, NAVY); y += 5.6;
+  const sub = [e.position, e.department].filter(Boolean).join(' · ');
+  if (sub) { T(sub.toUpperCase(), L, y, F.sans, 7.5, MUTED, { cs: 0.45 }); y += 5; }
+  T('di tempat', L, y, F.i, 12, INK); y += 9;
+
+  // isi
+  T('Dengan hormat,', L, y, F.sans, 10, INK); y += 6;
+  y = P('Sehubungan dengan penerapan Smart Financial System (SmartFin) di lingkungan PT Bilal Mitra Aryatama, dengan ini kami mengundang Bapak/Ibu untuk mengikuti training pengguna yang akan dilaksanakan pada:', y);
+  y += 3;
+
+  // kartu detail
+  const cardY = y, cardH = 42;
+  doc.setFillColor(255, 253, 247); doc.setDrawColor(...GOLD); doc.setLineWidth(0.3); doc.rect(L, cardY, CW, cardH, 'FD');
+  doc.setFillColor(...NAVY); doc.rect(L, cardY, 2.2, cardH, 'F');
+  const cell = (label, val, x, yy, maxW) => {
+    T(label, x, yy, F.sans, 6.3, MUTED, { cs: 0.7 });
+    doc.setFont(...F.b); doc.setFontSize(13.5);
+    T(doc.splitTextToSize(String(val || '-'), maxW)[0], x, yy + 5.6, F.b, 13.5, NAVY);
+  };
+  const cx1 = L + 8, cx2 = L + 8 + (CW - 8) / 2, cw = (CW - 16) / 2;
+  cell('MODUL', `Modul ${s.module_no} · ${mod.name || ''}`, cx1, cardY + 7.5, CW - 14);
+  doc.setDrawColor(...GOLD); doc.setLineWidth(0.12); doc.line(cx1, cardY + 15.8, R - 6, cardY + 15.8);
+  cell('HARI, TANGGAL', hariTgl(s.session_date), cx1, cardY + 21.5, cw);
+  cell('WAKTU', `${o.start.replace(':', '.')} – ${o.end.replace(':', '.')} WITA`, cx2, cardY + 21.5, cw);
+  cell('TEMPAT', s.location || 'Akan diinformasikan', cx1, cardY + 33.5, cw);
+  cell('TRAINER', s.trainer_name, cx2, cardY + 33.5, cw);
+  y = cardY + cardH + 7;
+
+  // persiapan
+  const prep = String(o.prep || '').split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
+  if (prep.length) {
+    T('Mohon dipersiapkan:', L, y, F.sansB, 10, NAVY); y += 5.5;
+    doc.setFillColor(...GOLD);
+    prep.forEach((p) => { doc.setFillColor(...GOLD); diamond(L + 2.2, y - 1.2, 1); y = P(p, y, 10, 5, F.sans, INK, CW - 7, L + 7) + 0.3; });
+    y += 2.5;
+  }
+  if (s.notes) { y = P('Catatan: ' + s.notes, y, 9.5, 5, F.sans, MUTED) + 3; }
+
+  // ketentuan
+  const gate = mod.gate_on ? ' Kelulusan modul ini juga menjadi syarat untuk dapat melakukan approval terkait di SmartFin.' : '';
+  y = P(`Di akhir sesi, peserta mengerjakan post-test dari akun SmartFin masing-masing dan mempraktikkan langkah transaksi di sistem. Peserta dinyatakan lulus apabila nilai post-test minimal ${num(d.pass_score)} dan seluruh checklist praktik terpenuhi; sertifikat kompetensi akan terbit secara otomatis.${gate}`, y) + 3;
+  y = P(`Mengingat pentingnya training ini, kehadiran Bapak/Ibu sangat kami harapkan.${o.contact ? ` Informasi lebih lanjut dapat menghubungi ${o.contact}.` : ''} Atas perhatian dan kehadirannya, kami ucapkan terima kasih.`, y) + 4;
+
+  // tanda tangan
+  const sx = R - 62, sy = Math.min(y + 3, H - 24 - 31);
+  T('Hormat kami,', sx, sy, F.sans, 10, INK);
+  T('PT Bilal Mitra Aryatama', sx, sy + 5.2, F.sansB, 10, NAVY);
+  doc.setDrawColor(...NAVY); doc.setLineWidth(0.25); doc.line(sx, sy + 21, sx + 62, sy + 21);
+  T(o.signer, sx, sy + 26.3, F.b, 13, NAVY);
+  T(String(o.role || '').toUpperCase(), sx, sy + 31, F.sans, 7, MUTED, { cs: 0.6 });
+
+  // kaki
+  doc.setDrawColor(...GOLD); doc.setLineWidth(0.15); doc.line(L, H - 19.5, R, H - 19.5);
+  T(`DOKUMEN ELEKTRONIK SMARTFIN · ${no}`, W / 2, H - 15, F.sans, 6, MUTED, { cs: 0.5, align: 'center' });
+  return doc;
+}
+
 $('newTrnBtn').addEventListener('click', () => cache.trn && trnSessionForm(null));
 $('trnCfgBtn').addEventListener('click', () => {
   const d = cache.trn; if (!d) return;
@@ -2906,6 +3085,10 @@ document.addEventListener('click', async (ev) => {
     if (!confirm('Hapus peserta ini dari sesi?')) return;
     const s = sesOf(el.dataset.trnDel);
     try { await api('fin_remove_training_participant', { p_result_id: Number(el.dataset.trnDel) }); toast('Peserta dihapus'); trnReopen(s.session_id); } catch (e) { toast(e.message, true); }
+  } else if ((el = inDlg('data-trn-inv'))) {
+    const s = sesOf(el.dataset.trnInv); if (s) trnInviteForm(s, [s.results.find((r) => String(r.result_id) === el.dataset.trnInv)]);
+  } else if ((el = inDlg('data-trn-inv-all'))) {
+    const s = (cache.trn.sessions || []).find((x) => String(x.session_id) === el.dataset.trnInvAll); if (s && s.results.length) trnInviteForm(s, s.results);
   } else if ((el = inDlg('data-trn-q'))) {
     const no = Number(el.dataset.mod), x = el.dataset.trnQ === 'new' ? null : (cache.trnBank.list || []).find((q) => String(q.question_id) === el.dataset.trnQ);
     trnQuestionForm(no, x);
