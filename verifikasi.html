@@ -70,15 +70,16 @@ const rp = (n) => 'Rp ' + Number(n || 0).toLocaleString('id-ID', { maximumFracti
     const d = await res.json();
     if (!d || !d.found) { out.append(status('bad', 'Tidak ditemukan', 'Kode ' + code + ' tidak terdaftar di SmartFin. Dokumen ini patut dicurigai.')); return; }
     if (d.kind === 'TRAINING') {
+      const modNo = Number(d.module_no) >= 11 ? `SMMS ${Number(d.module_no) - 10}` : d.module_no;
       out.append(d.valid
-        ? status('ok', 'Sertifikat sah', `${d.name} · Modul ${d.module_no} ${d.module_name}`)
+        ? status('ok', 'Sertifikat sah', `${d.name} · Modul ${modNo} ${d.module_name}`)
         : status('bad', 'Sertifikat dicabut', 'Sertifikat ini terdaftar, tetapi sudah dicabut sejak ' + wita(d.revoked_at) + '.'));
       const dl = el('dl');
       const row = (k, v, cls) => { dl.append(el('dt', null, k), el('dd', cls, v || '-')); };
       row('No. sertifikat', d.cert_no);
       row('Nama', d.name);
       row('Jabatan', [d.position, d.department].filter(Boolean).join(' · '));
-      row('Modul', `Modul ${d.module_no} · ${d.module_name}`);
+      row('Modul', `Modul ${modNo} · ${d.module_name}`);
       row('Tanggal training', wita(d.session_date, true));
       row('Trainer', d.trainer_name);
       row('Director', d.director_name || 'Director');
