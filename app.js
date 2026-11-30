@@ -2641,49 +2641,160 @@ function trnChecklistForm(no) {
   $('tCiList').addEventListener('click', (ev) => { const b = ev.target.closest('[data-ci-del]'); if (b) b.closest('.trn-ci').remove(); });
 }
 
+// Font sertifikat (TTF di assets/fonts) — di-cache sebagai base64, didaftarkan ulang tiap dokumen jsPDF baru.
+let certFontData = null;
+async function certFonts() {
+  if (certFontData) return certFontData;
+  const files = { CormorantSB: 'Cormorant-SemiBold', CormorantB: 'Cormorant-Bold', CormorantI: 'Cormorant-Italic', Vibes: 'GreatVibes' };
+  const b64 = (buf) => { let s = ''; const u = new Uint8Array(buf); for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
+  const out = {};
+  await Promise.all(Object.entries(files).map(async ([k, f]) => {
+    const r = await fetch(`assets/fonts/${f}.ttf`);
+    if (!r.ok) throw new Error('font ' + f);
+    out[k] = b64(await r.arrayBuffer());
+  }));
+  return (certFontData = out);
+}
+const tglPanjang = (ts, withTime) => {
+  if (!ts) return '';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(ts)) ts += 'T00:00:00+08:00';
+  const o = { timeZone: 'Asia/Makassar', day: '2-digit', month: 'long', year: 'numeric' };
+  if (withTime) Object.assign(o, { hour: '2-digit', minute: '2-digit', hour12: false });
+  const p = new Intl.DateTimeFormat('id-ID', o).formatToParts(new Date(ts));
+  const g = (t) => (p.find((x) => x.type === t) || {}).value || '';
+  return `${g('day')} ${g('month')} ${g('year')}${withTime ? `, ${g('hour')}:${g('minute')} WITA` : ''}`;
+};
+
 async function printTrainingCert(id) {
   const [c] = await Promise.all([api('fin_training_cert', { p_cert_id: Number(id) }), loadPdfLib()]);
   const logo = await logoDataUrl().catch(() => null);
+  const fonts = await certFonts().catch(() => null);
   const { jsPDF } = window.jspdf;
   const doc = new jsPDF({ unit: 'mm', format: 'a4', orientation: 'landscape' });
-  const W = 297, H = 210;
-  const INK = [20, 22, 25], MUTED = [90, 94, 102], BRAND = [217, 78, 52], LINE = [201, 196, 184], PAPER = [248, 247, 244];
-  const txt = (t, x, y, o = {}) => { doc.setFont(o.mono ? 'courier' : 'helvetica', o.bold ? 'bold' : 'normal'); doc.setFontSize(o.size || 10); doc.setTextColor(...(o.color || INK)); doc.text(String(t ?? ''), x, y, o.align ? { align: o.align } : undefined); };
+  const W = 297, H = 210, CX = W / 2;
+  const NAVY = [20, 33, 61], GOLD = [168, 130, 63], MUTED = [111, 106, 96], INK = [43, 43, 43], PAPER = [251, 246, 234];
+  // font: Cormorant (serif) + Great Vibes (script); fallback ke font bawaan jika gagal dimuat
+  const F = fonts ? { sb: ['CormorantSB', 'normal'], b: ['CormorantB', 'normal'], i: ['CormorantI', 'normal'], script: ['Vibes', 'normal'] }
+    : { sb: ['times', 'bold'], b: ['times', 'bold'], i: ['times', 'italic'], script: ['times', 'italic'] };
+  if (fonts) Object.entries(fonts).forEach(([k, d]) => { doc.addFileToVFS(k + '.ttf', d); doc.addFont(k + '.ttf', k, 'normal'); });
+  F.sans = ['helvetica', 'normal']; F.sansB = ['helvetica', 'bold'];
+  // teks dengan letter-spacing + perataan manual (jsPDF tidak menghitung charSpace saat align)
+  const width = (t, f, size, cs = 0) => { doc.setFont(...f); doc.setFontSize(size); return doc.getTextWidth(t) + cs * Math.max(0, t.length - 1); };
+  const T = (t, x, y, f, size, color = INK, o = {}) => {
+    t = String(t ?? ''); const cs = o.cs || 0, w = width(t, f, size, cs);
+    const x0 = o.align === 'center' ? x - w / 2 : o.align === 'right' ? x - w : x;
+    doc.setTextColor(...color); doc.text(t, x0, y, cs ? { charSpace: cs } : undefined);
+    return w;
+  };
+  const alpha = (a, fn) => { doc.saveGraphicsState(); doc.setGState(new doc.GState({ opacity: a, 'stroke-opacity': a })); fn(); doc.restoreGraphicsState(); };
+
+  // kertas + pola diagonal halus
   doc.setFillColor(...PAPER); doc.rect(0, 0, W, H, 'F');
-  doc.setDrawColor(...INK); doc.setLineWidth(0.5); doc.rect(7, 7, W - 14, H - 14);
-  doc.setDrawColor(...LINE); doc.setLineWidth(0.25); doc.rect(9, 9, W - 18, H - 18);
-  doc.setFillColor(...BRAND); doc.rect(9, 9, 4.8, H - 18, 'F');
-  const L = 27;
-  if (logo) doc.addImage(logo, 'PNG', L, 18, 15, 15);
-  txt('PT Bilal Mitra Aryatama', L + 19, 24, { bold: true, size: 12 });
-  txt('SmartFin · Smart Financial System', L + 19, 29.5, { size: 9, color: MUTED });
-  txt('No. ' + c.cert_no, W - 22, 24, { mono: true, size: 9, color: MUTED, align: 'right' });
-  txt('SERTIFIKAT KOMPETENSI', L, 50, { bold: true, size: 10, color: BRAND });
-  txt('Training Pengguna SmartFin', L, 62, { bold: true, size: 26 });
-  txt('Diberikan kepada', L, 76, { size: 11, color: MUTED });
-  txt(doc.splitTextToSize(c.employee_name, 200)[0], L, 89, { bold: true, size: 24 });
-  doc.setDrawColor(...INK); doc.setLineWidth(0.5); doc.line(L, 93, L + 138, 93);
-  txt([c.position, c.department].filter(Boolean).join(' · ') || ' ', L, 99.5, { size: 10, color: MUTED });
-  txt('telah mengikuti dan dinyatakan lulus training penggunaan aplikasi SmartFin untuk modul:', L, 112, { size: 11 });
-  txt(`Modul ${c.module_no}`, L, 124, { mono: true, bold: true, size: 13, color: BRAND });
-  txt(c.module_name, L + 26, 124, { bold: true, size: 18 });
+  alpha(0.05, () => {
+    doc.setDrawColor(...NAVY); doc.setLineWidth(0.12);
+    for (let d = -H; d < W; d += 5) { doc.line(d, 0, d + H, H); doc.line(d + H, 0, d, H); }
+  });
+  // pita kiri + bingkai emas ganda
+  doc.setFillColor(...NAVY); doc.rect(0, 0, 5, H, 'F');
+  doc.setFillColor(...GOLD); doc.rect(5.6, 0, 0.8, H, 'F');
+  doc.setDrawColor(...GOLD); doc.setLineWidth(0.55); doc.rect(9, 9, W - 18, H - 18);
+  doc.setLineWidth(0.18); doc.rect(11.2, 11.2, W - 22.4, H - 22.4);
+  // ornamen sudut (viewBox 120 → 22 mm)
+  const corner = (ox, oy, sx, sy) => {
+    const k = 22 / 120, P = (x, y) => [ox + sx * x * k, oy + sy * y * k];
+    doc.setDrawColor(...GOLD);
+    doc.setLineWidth(0.4); doc.moveTo(...P(4, 116)); doc.lineTo(...P(4, 4)); doc.lineTo(...P(116, 4)); doc.stroke();
+    doc.setLineWidth(0.2); doc.moveTo(...P(12, 116)); doc.lineTo(...P(12, 12)); doc.lineTo(...P(116, 12)); doc.stroke();
+    doc.setLineWidth(0.4); doc.moveTo(...P(12, 46)); doc.curveTo(...P(30, 46), ...P(46, 30), ...P(46, 12)); doc.stroke();
+    doc.setLineWidth(0.25); doc.moveTo(...P(20, 38)); doc.curveTo(...P(30, 36), ...P(36, 30), ...P(38, 20)); doc.stroke();
+    doc.setFillColor(...GOLD); doc.circle(...P(24, 24), 4 * k, 'F');
+  };
+  corner(11, 11, 1, 1); corner(W - 11, 11, -1, 1); corner(11, H - 11, 1, -1); corner(W - 11, H - 11, -1, -1);
+  // watermark logo
+  if (logo) alpha(0.035, () => doc.addImage(logo, 'PNG', CX - 47.5, 109 - 47, 95, 94.2));
+
+  // kepala
+  if (logo) doc.addImage(logo, 'PNG', 26, 16, 13, 13);
+  T('PT Bilal Mitra Aryatama', 42, 22.3, F.b, 15, NAVY);
+  T('SMARTFIN · SMART FINANCIAL SYSTEM', 42, 27.2, F.sans, 7, MUTED, { cs: 0.55 });
+  T('NOMOR SERTIFIKAT', W - 26, 20, F.sans, 6.5, MUTED, { cs: 0.55, align: 'right' });
+  T(c.cert_no, W - 26, 25.6, F.sb, 12.5, NAVY, { align: 'right' });
+
+  // judul
+  T('SERTIFIKAT KOMPETENSI', CX, 37.5, F.sansB, 7.5, GOLD, { cs: 1.75, align: 'center' });
+  T('TRAINING PENGGUNA', CX, 52, F.sb, 40, NAVY, { cs: 2.1, align: 'center' });
+  T('Smart Financial System — SmartFin', CX, 60.5, F.i, 15, MUTED, { align: 'center' });
+  // pemisah ◆
+  doc.setDrawColor(...GOLD); doc.setLineWidth(0.25);
+  doc.line(CX - 38, 67.5, CX - 4, 67.5); doc.line(CX + 4, 67.5, CX + 38, 67.5);
+  doc.setFillColor(...GOLD); doc.moveTo(CX, 66.1); doc.lineTo(CX + 1.4, 67.5); doc.lineTo(CX, 68.9); doc.lineTo(CX - 1.4, 67.5); doc.fill();
+  T('DENGAN BANGGA DIBERIKAN KEPADA', CX, 73, F.sans, 7.5, MUTED, { cs: 1.05, align: 'center' });
+
+  // nama (mengecil otomatis bila panjang)
+  const nm = String(c.employee_name || '');
+  let ns = 56; while (ns > 28 && width(nm, F.script, ns) > 200) ns -= 2;
+  T(nm, CX, 90, F.script, ns, NAVY, { align: 'center' });
+  doc.setDrawColor(...GOLD); doc.setLineWidth(0.22); doc.line(CX - 60, 96.5, CX + 60, 96.5);
+  T(([c.position, c.department].filter(Boolean).join(' · ') || ' ').toUpperCase(), CX, 101.3, F.sans, 8.5, MUTED, { cs: 0.5, align: 'center' });
+
+  // kalimat + modul
+  const s1 = 'atas keberhasilannya mengikuti dan dinyatakan ', s2 = 'lulus', s3 = ' training penggunaan aplikasi SmartFin untuk modul';
+  const bw = width(s1, F.i, 13.5) + width(s2, F.b, 13.5) + width(s3, F.i, 13.5);
+  let bx = CX - bw / 2;
+  bx += T(s1, bx, 110, F.i, 13.5, INK); bx += T(s2, bx, 110, F.b, 13.5, NAVY); T(s3, bx, 110, F.i, 13.5, INK);
+  const badge = `MODUL ${c.module_no}`, bdw = width(badge, F.sansB, 7, 0.9) + 5.2, mn = String(c.module_name || '');
+  const mw = bdw + 3 + width(mn, F.b, 20); let mx = CX - mw / 2;
+  doc.setFillColor(...NAVY); doc.rect(mx, 114.6, bdw, 5.2, 'F');
+  T(badge, mx + 2.6, 118.2, F.sansB, 7, [255, 255, 255], { cs: 0.9 });
+  T(mn, mx + bdw + 3, 119.6, F.b, 20, NAVY);
+
   // detail
-  const det = [['TANGGAL TRAINING', wita(c.session_date)], ['NILAI POST-TEST', `${num(c.score)} / 100`], ['PRAKTIK DI SISTEM', 'Lulus'], ['KODE AKSES TERKAIT', (TRN_NEED[c.module_no] || {}).label || '-']];
-  det.forEach(([k, v], i) => { const x = L + (i % 2) * 52, y = 152 + Math.floor(i / 2) * 13; txt(k, x, y, { size: 7.5, color: MUTED }); txt(v, x, y + 5, { bold: true, size: 10 }); });
+  const det = [['TANGGAL TRAINING', tglPanjang(c.session_date)], ['NILAI POST-TEST', `${num(c.score)} / 100`],
+    ['PRAKTIK DI SISTEM', 'Lulus'], ['KODE AKSES TERKAIT', (TRN_NEED[c.module_no] || {}).label || '-']];
+  det.forEach(([k, v], i) => {
+    const x = 26 + (i % 2) * 45, y = 177 + Math.floor(i / 2) * 11.3;
+    T(k, x, y, F.sans, 6, MUTED, { cs: 0.6 }); T(v, x, y + 5, F.b, 12.5, NAVY);
+  });
+
+  // stempel emas
+  const sx = 148, sy = 177, R = 19;
+  doc.setDrawColor(...GOLD); doc.setLineWidth(0.1);
+  [[86, 36, 6], [80, 36, 5], [74, 30, 4]].forEach(([r, n, a]) => {
+    for (let i = 0; i <= 720; i++) {
+      const t = i / 720 * 2 * Math.PI, rr = (r + a * Math.sin(n * t) * Math.cos(t)) * R / 100;
+      const x = sx + rr * Math.cos(t), y = sy + rr * Math.sin(t);
+      i ? doc.lineTo(x, y) : doc.moveTo(x, y);
+    }
+    doc.stroke();
+  });
+  doc.setFillColor(255, 250, 240); doc.setLineWidth(0.3); doc.circle(sx, sy, R * 0.64, 'FD');
+  doc.setLineWidth(0.12); doc.setLineDashPattern([0.3, 0.5], 0); doc.circle(sx, sy, R * 0.58, 'S'); doc.setLineDashPattern([], 0);
+  T('CERTIFIED', sx, sy - 4.2, F.sans, 5, GOLD, { cs: 0.7, align: 'center' });
+  T('SmartFin', sx, sy + 2, F.b, 17, NAVY, { align: 'center' });
+  T(String(new Date(c.issued_at || Date.now()).getFullYear()), sx, sy + 6.2, F.sans, 5, GOLD, { cs: 0.7, align: 'center' });
+
   // tanda tangan
-  const sig = (x, name, role) => { doc.setDrawColor(...INK); doc.setLineWidth(0.3); doc.line(x, 174, x + 48, 174); txt(name, x + 24, 180, { bold: true, size: 10, align: 'center' }); txt(role, x + 24, 185, { size: 8.5, color: MUTED, align: 'center' }); };
-  sig(140, c.trainer_name, 'Trainer SmartFin');
-  sig(196, c.director_name || '', 'Director');
-  // QR
+  const sig = (x, name, role) => {
+    const nmS = String(name || ''); let ss = 19; while (ss > 11 && width(nmS, F.script, ss) > 34) ss -= 1;
+    if (nmS) T(nmS, x + 17, 179.5, F.script, ss, [42, 58, 102], { align: 'center' });
+    doc.setDrawColor(...NAVY); doc.setLineWidth(0.22); doc.line(x, 183, x + 34, 183);
+    T(nmS || ' ', x + 17, 187.6, F.b, 11, NAVY, { align: 'center' });
+    T(role.toUpperCase(), x + 17, 192.6, F.sans, 6, MUTED, { cs: 0.5, align: 'center' });
+  };
+  sig(168, c.trainer_name, 'Trainer SmartFin');
+  sig(208, c.director_name, 'Director');
+
+  // QR verifikasi
   const qr = window.qrcode(0, 'M'); qr.addData(verifyUrl(c.sign_code)); qr.make();
-  const n = qr.getModuleCount(), qs = 26, cell = qs / n, qx = W - 22 - qs, qy = 147;
-  doc.setFillColor(255, 255, 255); doc.rect(qx - 2, qy - 2, qs + 4, qs + 4, 'F');
-  doc.setFillColor(0, 0, 0);
+  const n = qr.getModuleCount(), qs = 19.8, cell = qs / n, qx = 249.6, qy = 162.6;
+  doc.setFillColor(255, 253, 247); doc.setDrawColor(...GOLD); doc.setLineWidth(0.2); doc.rect(qx - 1.6, qy - 1.6, qs + 3.2, qs + 3.2, 'FD');
+  doc.setFillColor(...NAVY);
   for (let r = 0; r < n; r++) for (let k = 0; k < n; k++) if (qr.isDark(r, k)) doc.rect(qx + k * cell, qy + r * cell, cell + 0.02, cell + 0.02, 'F');
-  txt('Pindai untuk verifikasi', qx + qs / 2, qy + qs + 6, { size: 7, color: MUTED, align: 'center' });
-  txt(c.sign_code, qx + qs / 2, qy + qs + 10, { mono: true, size: 6.5, color: MUTED, align: 'center' });
-  if (c.revoked_at) { doc.setTextColor(180, 53, 42); doc.setFont('helvetica', 'bold'); doc.setFontSize(60); doc.text('DICABUT', W / 2, H / 2, { align: 'center', angle: 20 }); }
-  txt(`Dokumen elektronik SmartFin · terbit ${wita(c.issued_at)}`, L, H - 13, { size: 7, color: MUTED });
+  T('PINDAI UNTUK VERIFIKASI', qx + qs / 2, 187, F.sans, 5, MUTED, { cs: 0.3, align: 'center' });
+  T(c.sign_code, qx + qs / 2, 192.6, F.sans, 5, NAVY, { align: 'center' });
+
+  if (c.revoked_at) alpha(0.85, () => { doc.setTextColor(180, 53, 42); doc.setFont('helvetica', 'bold'); doc.setFontSize(60); doc.text('DICABUT', CX, H / 2 + 10, { align: 'center', angle: 20 }); });
+  T(`DOKUMEN ELEKTRONIK SMARTFIN · DITERBITKAN ${tglPanjang(c.issued_at, true)}`.toUpperCase(), CX, 204, F.sans, 5.8, MUTED, { cs: 0.55, align: 'center' });
   doc.save(`${c.cert_no.replace(/\//g, '-')}_${c.employee_name.replace(/[^A-Za-z0-9]+/g, '_')}.pdf`);
   return c;
 }
