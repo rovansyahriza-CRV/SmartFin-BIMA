@@ -3156,6 +3156,22 @@ const loaders = { training: loadTraining, panduan: () => {}, dana: loadDana, paj
 (function init() {
   const d = new Date(); d.setMonth(d.getMonth() - 1);
   $('depPeriod').value = d.toISOString().slice(0, 7);
+  // Masuk dari Portal SMMS: #<halaman>&sso=<tiket sekali pakai>. Tiket dibuang dari URL lalu ditukar jadi sesi.
+  const sso = location.hash.match(/[#&]sso=([0-9a-f]{64})/);
+  if (sso) {
+    const page = location.hash.slice(1).split('&')[0] || 'training';
+    history.replaceState(null, '', location.pathname + location.search + '#' + page);
+    rpc('fin_login_ticket', { p_ticket: sso[1] }).then((r) => {
+      if (!r || r.error) throw new Error((r && r.error) || 'Masuk otomatis gagal');
+      session = r;
+      sessionStorage.setItem(SESSION_KEY, JSON.stringify(r));
+      startApp();
+    }).catch((e) => {
+      session = null; loadAccounts();
+      $('loginMsg').textContent = `${e.message} Silakan login dengan nama & password.`;
+    });
+    return;
+  }
   try { session = JSON.parse(sessionStorage.getItem(SESSION_KEY)); } catch (e) { session = null; }
   if (session && session.token && new Date(session.expiresAt) > new Date()) startApp();
   else { session = null; loadAccounts(); }
