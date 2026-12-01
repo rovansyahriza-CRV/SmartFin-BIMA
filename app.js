@@ -2376,8 +2376,23 @@ const empOpt = (e) => `${e.name}${e.department ? ' · ' + e.department : ''} · 
 const empIdOf = (v) => { const m = String(v || '').match(/#(\d+)\s*$/); return m ? Number(m[1]) : null; };
 
 async function loadTraining() {
-  try { renderTraining(await api('fin_training_overview')); } catch (e) { toast(e.message, true); }
+  try {
+    const d = await api('fin_training_overview');
+    d.latihan = null;
+    if ((d.my_sessions || []).some((r) => trnIsSmms(r.module_no))) {
+      try { d.latihan = await api('fin_my_latihan'); } catch (e) { d.latihan = null; }
+    }
+    renderTraining(d);
+  } catch (e) { toast(e.message, true); }
 }
+// Kode login aplikasi latihan SMMS milik peserta (muncul setelah trainer mengirim peserta).
+const trnLatKode = (d, r) => {
+  if (!trnIsSmms(r.module_no) || !d.latihan) return '';
+  const it = (d.latihan.items || []).find((x) => x.result_id === r.result_id);
+  if (!it) return '<div class="small muted" style="margin-top:4px">Kode latihan: menunggu trainer</div>';
+  return `<div class="small" style="margin-top:6px">Kode latihan <span class="code-chip" style="font-family:monospace;letter-spacing:.12em">${esc(it.kode)}</span>
+    <div><a href="${esc(d.latihan.app_url)}" target="_blank" rel="noopener">Buka aplikasi latihan ↗</a></div></div>`;
+};
 function renderTraining(d) {
   cache.trn = d;
   if (!d) return;
@@ -2407,7 +2422,7 @@ function renderTraining(d) {
         : '<span class="small" style="color:var(--warn)">Percobaan habis, hubungi trainer</span>';
       return `<tr><td><b>Modul ${trnNo(r.module_no)}</b> · ${esc(r.module_name)}</td><td>${tgl(r.session_date)}<div class="small muted">${esc(r.trainer_name)}${r.location ? ' · ' + esc(r.location) : ''}</div></td>
         <td class="num">${r.score == null ? '<span class="muted">—</span>' : `<b>${num(r.score)}</b>`}<div class="small muted">${r.attempts_used}/${maxA} percobaan</div></td>
-        <td class="center">${r.practice_ok ? '<span class="badge ok">Lulus</span>' : '<span class="badge">Menunggu trainer</span>'}</td>
+        <td class="center">${r.practice_ok ? '<span class="badge ok">Lulus</span>' : '<span class="badge">Menunggu trainer</span>'}${trnLatKode(d, r)}</td>
         <td>${r.passed ? '<span class="badge ok">Lulus</span>' : '<span class="badge amber">Belum</span>'}</td><td>${act}</td></tr>`;
     }).join('') : emptyRow(6, 'Belum terdaftar di sesi training. Trainer (FIN-TRN) akan mendaftarkan Anda.'));
 
@@ -2531,7 +2546,7 @@ function trnPeopleForm(s) {
   const owe = (d.employees || []).filter((e) => trnNeeds(e, s.module_no) && !taken.has(e.id) && !(d.certs || []).some((c) => !c.revoked_at && c.employee_id === e.id && c.module_no === s.module_no));
   openCash(`Peserta · Modul ${trnNo(s.module_no)} ${mod.name || ''}`, `${tgl(s.session_date)} · trainer ${s.trainer_name}. Nilai post-test dihitung server dari jawaban peserta (${num(d.quiz_count)} soal acak, ${num(d.quiz_minutes)} menit, maks ${maxA} percobaan). Lulus = nilai ≥ ${num(d.pass_score)} dan semua checklist praktik tercentang; sertifikat terbit otomatis.`, `
     ${trnEmpList()}
-    ${s.results.length ? `<div class="row-gap" style="justify-content:flex-end;margin-bottom:8px"><button type="button" class="btn ghost small" data-trn-inv-all="${s.session_id}">Undangan PDF (${s.results.length} peserta)</button></div>` : ''}
+    ${s.results.length ? `<div class="row-gap" style="justify-content:flex-end;margin-bottom:8px">${trnIsSmms(s.module_no) ? `<button type="button" class="btn primary small" data-trn-lat="${s.session_id}">Kirim peserta ke aplikasi latihan</button>` : ''}<button type="button" class="btn ghost small" data-trn-inv-all="${s.session_id}">Undangan PDF (${s.results.length} peserta)</button></div>` : ''}
     <div class="scroll"><table class="rpt"><tr><th>Peserta</th><th class="num">Post-test</th><th class="center">Praktik</th><th>Hasil</th><th></th></tr>${rows}</table></div>
     <div class="doc-box" style="margin-top:14px"><div class="doc-box-head"><b>Tambah peserta</b></div>
       <div class="row-gap" style="flex-wrap:nowrap"><input id="tEmp" list="trnEmpList" placeholder="Ketik nama lalu Enter / klik Tambah" style="flex:1">
@@ -2575,6 +2590,49 @@ function trnPracticeForm(s, r) {
     toast(x.passed ? `Lulus · sertifikat ${x.cert_no} terbit` : x.practice_ok ? 'Praktik lulus · menunggu nilai post-test' : 'Checklist tersimpan');
     trnReopen(s.session_id);
   });
+}
+
+// ---- aplikasi latihan SMMS: kirim peserta sesi ke Google Sheet latihan ----
+// Sheet latihan menyimpan daftar peserta + kode; peserta login di aplikasi latihan dengan nama + kode.
+// SmartFin hanya MENGIRIM ke Sheet (atas tindakan trainer); aplikasi latihan tidak pernah membaca database ini.
+function trnLatihanConfigForm(s) {
+  api('fin_latihan_config').then((c) => {
+    openCash('Pengaturan aplikasi latihan', 'Isi sekali saja. URL Web App dan Kunci SmartFin ada di Google Sheet latihan (tab _config). Kunci ini hanya untuk trainer, jangan dibagikan ke peserta.', `
+      <label for="latUrl">URL Web App Google Sheet latihan</label><input id="latUrl" value="${esc(c.sheet_url || '')}" placeholder="https://script.google.com/macros/s/…/exec">
+      <label for="latKey">Kunci SmartFin (tab _config)</label><input id="latKey" value="${esc(c.sheet_key || '')}" autocomplete="off" spellcheck="false">`, 'Simpan pengaturan', async () => {
+      await api('fin_save_latihan_config', { p_sheet_url: fv('latUrl'), p_sheet_key: fv('latKey') });
+      toast('Pengaturan aplikasi latihan disimpan');
+      if (s) setTimeout(() => trnLatihanSend(s), 60);
+    });
+  }).catch((e) => toast(e.message, true));
+}
+async function trnLatihanSend(s, btn) {
+  const old = btn ? btn.textContent : '';
+  if (btn) { btn.disabled = true; btn.textContent = 'Mengirim…'; }
+  try {
+    const c = await api('fin_latihan_config');
+    if (!c.sheet_url || !c.sheet_key) { trnLatihanConfigForm(s); return; }
+    const d = await api('fin_latihan_peserta', { p_session_id: s.session_id });
+    let j;
+    try {
+      const res = await fetch(c.sheet_url, { method: 'POST', body: JSON.stringify({ action: 'peserta', key: c.sheet_key,
+        session_id: d.session_id, module_no: d.module_no, peserta: d.peserta.map((p) => ({ result_id: p.result_id, nama: p.nama, kode: p.kode })) }) });
+      j = await res.json();
+    } catch (e) { throw new Error('Google Sheet latihan tidak bisa dihubungi. Cek URL Web App di Pengaturan dan pastikan akses "Anyone".'); }
+    if (!j || j.ok !== true) throw new Error((j && j.message) || 'Sheet latihan menolak data');
+    trnLatihanResult(s, d, c);
+  } catch (e) { toast(e.message, true); }
+  finally { if (btn) { btn.disabled = false; btn.textContent = old; } }
+}
+function trnLatihanResult(s, d, c) {
+  const mod = trnMod(s.module_no);
+  const list = d.peserta.map((p) => `${p.nama}\t${p.kode}`).join('\n');
+  openCash(`Aplikasi latihan · Modul ${trnNo(s.module_no)} ${mod.name || ''}`, `${d.peserta.length} peserta terkirim ke Google Sheet latihan. Peserta membuka ${c.app_url}, mengetik namanya, lalu memasukkan kode di bawah sebagai password. Kode juga tampil di menu Training SmartFin masing-masing peserta.`, `
+    <div class="row-gap" style="justify-content:space-between;margin-bottom:8px"><a href="${esc(c.app_url)}" target="_blank" rel="noopener" class="btn ghost small">Buka aplikasi latihan ↗</a>
+      <div class="row-gap"><button type="button" class="btn ghost small" data-trn-lat-copy="${esc(list)}">Salin daftar kode</button>
+      <button type="button" class="btn ghost small" data-trn-lat-cfg="${s.session_id}">Pengaturan</button></div></div>
+    <div class="scroll"><table class="rpt"><tr><th>Peserta</th><th>Kode latihan</th></tr>${d.peserta.map((p) => `<tr><td>${esc(p.nama)}</td><td><span class="code-chip" style="font-family:monospace;letter-spacing:.12em;font-size:15px">${esc(p.kode)}</span></td></tr>`).join('')}</table></div>
+    <p class="small muted" style="margin-top:10px">Peserta baru ditambahkan atau dihapus? Klik "Kirim peserta ke aplikasi latihan" lagi. Kode peserta lama tidak berubah.</p>`, '', null);
 }
 
 // ---- post-test peserta ----
@@ -3142,6 +3200,12 @@ document.addEventListener('click', async (ev) => {
     if (!confirm('Hapus peserta ini dari sesi?')) return;
     const s = sesOf(el.dataset.trnDel);
     try { await api('fin_remove_training_participant', { p_result_id: Number(el.dataset.trnDel) }); toast('Peserta dihapus'); trnReopen(s.session_id); } catch (e) { toast(e.message, true); }
+  } else if ((el = inDlg('data-trn-lat'))) {
+    const s = (cache.trn.sessions || []).find((x) => String(x.session_id) === el.dataset.trnLat); if (s) trnLatihanSend(s, el);
+  } else if ((el = inDlg('data-trn-lat-cfg'))) {
+    const s = (cache.trn.sessions || []).find((x) => String(x.session_id) === el.dataset.trnLatCfg); trnLatihanConfigForm(s);
+  } else if ((el = inDlg('data-trn-lat-copy'))) {
+    try { await navigator.clipboard.writeText(el.dataset.trnLatCopy); toast('Disalin'); } catch (e) { toast('Gagal menyalin, salin manual dari tabel', true); }
   } else if ((el = inDlg('data-trn-inv-all'))) {
     const s = (cache.trn.sessions || []).find((x) => String(x.session_id) === el.dataset.trnInvAll); if (s && s.results.length) trnInviteForm(s);
   } else if ((el = inDlg('data-trn-q'))) {
