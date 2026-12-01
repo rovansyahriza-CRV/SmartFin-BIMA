@@ -2379,12 +2379,28 @@ async function loadTraining() {
   try {
     const d = await api('fin_training_overview');
     d.latihan = null;
+    // Nilai praktik otomatis (migration 030). Gagal/tidak ada = semua modul memakai checklist.
+    try {
+      const nv = await api('fin_training_nilai');
+      const mm = new Map((nv.modules || []).map((m) => [m.module_no, m])), rr = new Map((nv.results || []).map((r) => [r.result_id, r]));
+      (d.modules || []).forEach((m) => Object.assign(m, mm.get(m.module_no) || {}));
+      (d.my_sessions || []).forEach((r) => Object.assign(r, rr.get(r.result_id) || {}));
+      (d.sessions || []).forEach((x) => (x.results || []).forEach((r) => Object.assign(r, rr.get(r.result_id) || {})));
+    } catch (e) { /* belum ada migration 030 */ }
     if ((d.my_sessions || []).some((r) => trnIsSmms(r.module_no))) {
       try { d.latihan = await api('fin_my_latihan'); } catch (e) { d.latihan = null; }
     }
+    cache.trn = d;
     renderTraining(d);
   } catch (e) { toast(e.message, true); }
 }
+// Modul yang nilai praktiknya otomatis dari aplikasi latihan (training_module.practice_mode = AUTO).
+const trnAuto = (no) => (cache.trn && (cache.trn.modules || []).find((m) => m.module_no === Number(no)) || {}).practice_mode === 'AUTO';
+const trnModCfg = (no) => (cache.trn && (cache.trn.modules || []).find((m) => m.module_no === Number(no))) || {};
+const trnPracScore = (r) => r.practice_score == null
+  ? `<span class="muted">—</span><div class="small muted">${r.practice_status === 'BERJALAN' ? 'belum selesai' : 'belum diambil'}</div>`
+  : `<b>${num(r.practice_score)}</b>${r.practice_reason ? '<div class="small" style="color:var(--warn)">dikoreksi trainer</div>' : (r.practice_status === 'BERJALAN' ? '<div class="small muted">belum klik Selesai</div>' : '')}`;
+const trnFinal = (r) => r.final_score == null ? '' : `<div class="small muted">Nilai akhir ${num(r.final_score)}</div>`;
 // Kode login aplikasi latihan SMMS milik peserta (muncul setelah trainer mengirim peserta).
 const trnLatKode = (d, r) => {
   if (!trnIsSmms(r.module_no) || !d.latihan) return '';
@@ -2422,8 +2438,8 @@ function renderTraining(d) {
         : '<span class="small" style="color:var(--warn)">Percobaan habis, hubungi trainer</span>';
       return `<tr><td><b>Modul ${trnNo(r.module_no)}</b> · ${esc(r.module_name)}</td><td>${tgl(r.session_date)}<div class="small muted">${esc(r.trainer_name)}${r.location ? ' · ' + esc(r.location) : ''}</div></td>
         <td class="num">${r.score == null ? '<span class="muted">—</span>' : `<b>${num(r.score)}</b>`}<div class="small muted">${r.attempts_used}/${maxA} percobaan</div></td>
-        <td class="center">${r.practice_ok ? '<span class="badge ok">Lulus</span>' : '<span class="badge">Menunggu trainer</span>'}${trnLatKode(d, r)}</td>
-        <td>${r.passed ? '<span class="badge ok">Lulus</span>' : '<span class="badge amber">Belum</span>'}</td><td>${act}</td></tr>`;
+        <td class="center">${trnAuto(r.module_no) ? trnPracScore(r) : (r.practice_ok ? '<span class="badge ok">Lulus</span>' : '<span class="badge">Menunggu trainer</span>')}${trnLatKode(d, r)}</td>
+        <td>${r.passed ? '<span class="badge ok">Lulus</span>' : '<span class="badge amber">Belum</span>'}${trnFinal(r)}</td><td>${act}</td></tr>`;
     }).join('') : emptyRow(6, 'Belum terdaftar di sesi training. Trainer (FIN-TRN) akan mendaftarkan Anda.'));
 
   $('trnMine').innerHTML = '<tr><th>Modul</th><th>No. sertifikat</th><th>Tanggal training</th><th class="num">Nilai</th><th>Status</th><th></th></tr>' +
@@ -2533,20 +2549,25 @@ function trnSessionForm(s) {
 // Peserta sesi (admin): daftar, nilai post-test otomatis, checklist praktik, reset, hapus, tambah peserta
 function trnPeopleForm(s) {
   const d = cache.trn, mod = trnMod(s.module_no), maxA = num(d.max_attempts);
+  const auto = trnAuto(s.module_no), cfg = trnModCfg(s.module_no);
   const taken = new Set(s.results.map((r) => r.employee_id));
   const rows = s.results.length ? s.results.map((r) => `<tr><td>${esc(r.employee_name)}</td>
       <td class="num">${r.score == null ? '<span class="muted">—</span>' : `<b>${num(r.score)}</b>`}<div class="small muted">${r.attempts_used}/${maxA} percobaan</div></td>
-      <td class="center">${r.practice_ok ? '<span class="badge ok">Lulus</span>' : `<span class="small">${trnPracCount(r, s.module_no)}</span>`}</td>
-      <td>${r.passed ? (r.revoked_at ? '<span class="badge">Dicabut</span>' : `<span class="badge ok">Lulus</span><div class="small muted">${esc(r.cert_no || '')}</div>`) : '<span class="badge amber">Belum</span>'}</td>
-      <td><div class="row-gap" style="flex-wrap:nowrap"><button type="button" class="btn primary small" data-trn-prac="${r.result_id}">Praktik</button>
+      <td class="center">${auto ? trnPracScore(r) : (r.practice_ok ? '<span class="badge ok">Lulus</span>' : `<span class="small">${trnPracCount(r, s.module_no)}</span>`)}</td>
+      <td>${r.passed ? (r.revoked_at ? '<span class="badge">Dicabut</span>' : `<span class="badge ok">Lulus</span><div class="small muted">${esc(r.cert_no || '')}</div>`) : '<span class="badge amber">Belum</span>'}${auto ? trnFinal(r) : ''}</td>
+      <td><div class="row-gap" style="flex-wrap:nowrap">${auto
+        ? `${r.practice_detail ? `<button type="button" class="btn ghost small" data-trn-rapor="${r.result_id}">Rapor</button>` : ''}<button type="button" class="btn ghost small" data-trn-adj="${r.result_id}">Koreksi</button>`
+        : `<button type="button" class="btn primary small" data-trn-prac="${r.result_id}">Praktik</button>`}
         ${!r.passed && r.attempts_any > 0 ? `<button type="button" class="btn ghost small" data-trn-reset="${r.result_id}">Reset post-test</button>` : ''}
         ${r.cert_id && !r.revoked_at ? `<button type="button" class="btn ghost small" data-trn-cert="${r.cert_id}">Sertifikat</button>` : ''}
         ${!r.cert_id && !r.attempts_any ? `<button type="button" class="btn ghost small" data-trn-del="${r.result_id}">Hapus</button>` : ''}</div></td></tr>`).join('')
     : '<tr><td colspan="5" class="empty">Belum ada peserta</td></tr>';
   const owe = (d.employees || []).filter((e) => trnNeeds(e, s.module_no) && !taken.has(e.id) && !(d.certs || []).some((c) => !c.revoked_at && c.employee_id === e.id && c.module_no === s.module_no));
-  openCash(`Peserta · Modul ${trnNo(s.module_no)} ${mod.name || ''}`, `${tgl(s.session_date)} · trainer ${s.trainer_name}. Nilai post-test dihitung server dari jawaban peserta (${num(d.quiz_count)} soal acak, ${num(d.quiz_minutes)} menit, maks ${maxA} percobaan). Lulus = nilai ≥ ${num(d.pass_score)} dan semua checklist praktik tercentang; sertifikat terbit otomatis.`, `
+  openCash(`Peserta · Modul ${trnNo(s.module_no)} ${mod.name || ''}`, `${tgl(s.session_date)} · trainer ${s.trainer_name}. Nilai post-test dihitung server dari jawaban peserta (${num(d.quiz_count)} soal acak, ${num(d.quiz_minutes)} menit, maks ${maxA} percobaan). ${auto
+    ? `Nilai praktik otomatis dari aplikasi latihan. Nilai akhir = ${num(cfg.w_test)}% post-test + ${num(cfg.w_practice)}% praktik. Lulus = nilai akhir ≥ ${num(d.pass_score)}, post-test ≥ ${num(cfg.min_test)}, dan praktik ≥ ${num(cfg.min_practice)}`
+    : `Lulus = nilai ≥ ${num(d.pass_score)} dan semua checklist praktik tercentang`}; sertifikat terbit otomatis.`, `
     ${trnEmpList()}
-    ${s.results.length ? `<div class="row-gap" style="justify-content:flex-end;margin-bottom:8px">${trnIsSmms(s.module_no) ? `<button type="button" class="btn primary small" data-trn-lat="${s.session_id}">Kirim peserta ke aplikasi latihan</button>` : ''}<button type="button" class="btn ghost small" data-trn-inv-all="${s.session_id}">Undangan PDF (${s.results.length} peserta)</button></div>` : ''}
+    ${s.results.length ? `<div class="row-gap" style="justify-content:flex-end;margin-bottom:8px">${trnIsSmms(s.module_no) ? `<button type="button" class="btn ${auto ? 'ghost' : 'primary'} small" data-trn-lat="${s.session_id}">Kirim peserta ke aplikasi latihan</button>` : ''}${auto ? `<button type="button" class="btn primary small" data-trn-ambil="${s.session_id}">Ambil nilai praktik</button>` : ''}<button type="button" class="btn ghost small" data-trn-inv-all="${s.session_id}">Undangan PDF (${s.results.length} peserta)</button></div>` : ''}
     <div class="scroll"><table class="rpt"><tr><th>Peserta</th><th class="num">Post-test</th><th class="center">Praktik</th><th>Hasil</th><th></th></tr>${rows}</table></div>
     <div class="doc-box" style="margin-top:14px"><div class="doc-box-head"><b>Tambah peserta</b></div>
       <div class="row-gap" style="flex-wrap:nowrap"><input id="tEmp" list="trnEmpList" placeholder="Ketik nama lalu Enter / klik Tambah" style="flex:1">
@@ -2633,6 +2654,46 @@ function trnLatihanResult(s, d, c) {
       <button type="button" class="btn ghost small" data-trn-lat-cfg="${s.session_id}">Pengaturan</button></div></div>
     <div class="scroll"><table class="rpt"><tr><th>Peserta</th><th>Kode latihan</th></tr>${d.peserta.map((p) => `<tr><td>${esc(p.nama)}</td><td><span class="code-chip" style="font-family:monospace;letter-spacing:.12em;font-size:15px">${esc(p.kode)}</span></td></tr>`).join('')}</table></div>
     <p class="small muted" style="margin-top:10px">Peserta baru ditambahkan atau dihapus? Klik "Kirim peserta ke aplikasi latihan" lagi. Kode peserta lama tidak berubah.</p>`, '', null);
+}
+
+// Ambil nilai praktik dari Google Sheet latihan lalu simpan ke database (nilai akhir & sertifikat dihitung server).
+async function trnAmbilNilai(s, btn) {
+  const old = btn ? btn.textContent : '';
+  if (btn) { btn.disabled = true; btn.textContent = 'Mengambil nilai…'; }
+  try {
+    const c = await api('fin_latihan_config');
+    if (!c.sheet_url || !c.sheet_key) { trnLatihanConfigForm(null); throw new Error('Isi pengaturan aplikasi latihan dulu'); }
+    let j;
+    try {
+      const res = await fetch(c.sheet_url, { method: 'POST', body: JSON.stringify({ action: 'nilai', key: c.sheet_key, session_id: s.session_id }) });
+      j = await res.json();
+    } catch (e) { throw new Error('Google Sheet latihan tidak bisa dihubungi. Cek URL Web App di Pengaturan.'); }
+    if (!j || j.ok !== true) throw new Error((j && j.message) || 'Sheet latihan menolak permintaan');
+    const list = j.peserta || [];
+    const r = await api('fin_set_training_practice_auto', { p_session_id: s.session_id,
+      p_items: list.map((x) => ({ result_id: Number(x.result_id), nilai: x.nilai, status: x.status, detail: Object.assign({}, x.detail, { mulai: x.mulai, selesai: x.selesai }) })) });
+    const belum = list.filter((x) => x.status !== 'SELESAI').map((x) => `${x.nama} (${x.status === 'BELUM' ? 'belum mulai' : 'belum klik Selesai'})`);
+    toast(`${r.updated} nilai praktik disimpan` + (belum.length ? ` · belum selesai: ${belum.join(', ')}` : ''), belum.length > 0);
+    trnReopen(s.session_id);
+  } catch (e) { toast(e.message, true); }
+  finally { if (btn) { btn.disabled = false; btn.textContent = old; } }
+}
+function trnAdjustForm(s, r) {
+  openCash(`Koreksi nilai praktik · ${r.employee_name}`, `Nilai otomatis: ${r.practice_auto == null ? 'belum ada' : num(r.practice_auto)}. Koreksi dipakai bila ada kendala di luar kendali peserta (misal internet/aplikasi error). Nilai otomatis tetap tersimpan; kosongkan nilai untuk kembali ke nilai otomatis.`, `
+    ${r.practice_reason ? `<p class="small" style="color:var(--warn)">Koreksi sebelumnya: ${esc(r.practice_reason)}</p>` : ''}
+    <label for="tAdjScore">Nilai praktik (0–100)</label><input id="tAdjScore" inputmode="decimal" value="${r.practice_reason && r.practice_score != null ? esc(num(r.practice_score)) : ''}" placeholder="kosongkan = pakai nilai otomatis">
+    <label for="tAdjReason">Alasan koreksi (wajib bila nilai diisi)</label><textarea id="tAdjReason" rows="3" placeholder="Contoh: koneksi peserta putus saat Tugas 2, keputusan approval tidak tersimpan"></textarea>`, 'Simpan koreksi', async () => {
+    const v = fv('tAdjScore');
+    const x = await api('fin_adjust_training_practice', { p_result_id: r.result_id, p_score: v === '' ? null : parseNum(v), p_reason: fv('tAdjReason') });
+    toast(v === '' ? 'Kembali ke nilai otomatis' : `Nilai praktik dikoreksi · nilai akhir ${x.final_score == null ? '—' : num(x.final_score)}`);
+    trnReopen(s.session_id);
+  });
+}
+function trnRapor(s, r) {
+  const d = r.practice_detail || {}, tabel = (t) => !t ? '' : `<div class="doc-box" style="margin-top:12px"><div class="doc-box-head"><b>${esc(t.judul)}</b> <span class="badge">${num(t.nilai)} / 100</span></div>
+    <div class="scroll"><table class="rpt"><tr><th>Aspek</th><th>Keterangan</th><th class="num">Poin</th></tr>${(t.rincian || []).map((x) => `<tr><td>${esc(x.label)}</td><td class="small">${esc(x.ket)}</td><td class="num">${x.maks ? `${num(x.poin)}/${num(x.maks)}` : num(x.poin)}</td></tr>`).join('')}</table></div></div>`;
+  openCash(`Rapor praktik · ${r.employee_name}`, `Nilai praktik ${r.practice_score == null ? '—' : num(r.practice_score)}${r.practice_reason ? ' (dikoreksi trainer)' : ''} · otomatis ${r.practice_auto == null ? '—' : num(r.practice_auto)} · status ${r.practice_status || '-'}${d.mulai ? ' · mulai ' + esc(d.mulai) : ''}${d.selesai ? ' · selesai ' + esc(d.selesai) : ''}`,
+    `${r.practice_reason ? `<p class="small" style="color:var(--warn)">Koreksi: ${esc(r.practice_reason)}</p>` : ''}${tabel(d.tugas1)}${tabel(d.tugas2)}`, '', null);
 }
 
 // ---- post-test peserta ----
@@ -3202,6 +3263,12 @@ document.addEventListener('click', async (ev) => {
     try { await api('fin_remove_training_participant', { p_result_id: Number(el.dataset.trnDel) }); toast('Peserta dihapus'); trnReopen(s.session_id); } catch (e) { toast(e.message, true); }
   } else if ((el = inDlg('data-trn-lat'))) {
     const s = (cache.trn.sessions || []).find((x) => String(x.session_id) === el.dataset.trnLat); if (s) trnLatihanSend(s, el);
+  } else if ((el = inDlg('data-trn-ambil'))) {
+    const s = (cache.trn.sessions || []).find((x) => String(x.session_id) === el.dataset.trnAmbil); if (s) trnAmbilNilai(s, el);
+  } else if ((el = inDlg('data-trn-adj'))) {
+    const s = sesOf(el.dataset.trnAdj); if (s) trnAdjustForm(s, s.results.find((r) => String(r.result_id) === el.dataset.trnAdj));
+  } else if ((el = inDlg('data-trn-rapor'))) {
+    const s = sesOf(el.dataset.trnRapor); if (s) trnRapor(s, s.results.find((r) => String(r.result_id) === el.dataset.trnRapor));
   } else if ((el = inDlg('data-trn-lat-cfg'))) {
     const s = (cache.trn.sessions || []).find((x) => String(x.session_id) === el.dataset.trnLatCfg); trnLatihanConfigForm(s);
   } else if ((el = inDlg('data-trn-lat-copy'))) {
