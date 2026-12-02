@@ -2896,8 +2896,16 @@ async function printTrainingCert(id) {
   T(mn, mx + bdw + 3, 119.6, F.b, 20, NAVY);
 
   // detail
-  const det = [['TANGGAL TRAINING', tglPanjang(c.session_date)], ['NILAI POST-TEST', `${num(c.score)} / 100`],
-    ['PRAKTIK DI SISTEM', 'Lulus'], ['KODE AKSES TERKAIT', (TRN_NEED[c.module_no] || {}).label || '-']];
+  // Modul nilai praktik otomatis: nilai sertifikat = nilai akhir (bobot post-test + praktik), rinciannya ikut dicetak.
+  const auto = trnAuto(c.module_no), cfgM = trnModCfg(c.module_no);
+  const rr = !cache.trn ? null : ((cache.trn.sessions || []).flatMap((x) => x.results || []).find((r) => r.cert_id === c.cert_id)
+    || (cache.trn.my_sessions || []).find((r) => r.module_no === c.module_no && r.passed));
+  const det = auto
+    ? [['TANGGAL TRAINING', tglPanjang(c.session_date)], [`NILAI AKHIR`, `${num(c.score)} / 100`],
+       ['POST-TEST · PRAKTIK', rr && rr.score != null && rr.practice_score != null ? `${num(rr.score)} · ${num(rr.practice_score)}` : 'Lulus'],
+       ['KODE AKSES TERKAIT', (TRN_NEED[c.module_no] || {}).label || '-']]
+    : [['TANGGAL TRAINING', tglPanjang(c.session_date)], ['NILAI POST-TEST', `${num(c.score)} / 100`],
+       ['PRAKTIK DI SISTEM', 'Lulus'], ['KODE AKSES TERKAIT', (TRN_NEED[c.module_no] || {}).label || '-']];
   det.forEach(([k, v], i) => {
     const x = 26 + (i % 2) * 45, y = 177 + Math.floor(i / 2) * 11.3;
     T(k, x, y, F.sans, 6, MUTED, { cs: 0.6 }); T(v, x, y + 5, F.b, 12.5, NAVY);
@@ -3076,7 +3084,8 @@ function buildInvitePdf({ s, mod, people, no, o, d, logo, fonts }) {
   decorate(['UNDANGAN', 'Training Pengguna']);
   const prep = String(o.prep || '').split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
   const gate = mod.gate_on ? ' Kelulusan modul ini juga menjadi syarat untuk dapat melakukan approval terkait di SmartFin.' : '';
-  const pRule = `Di akhir sesi, peserta mengerjakan post-test di halaman Training SmartFin dengan akun masing-masing${SM ? ' (nama & password sama dengan Portal SMMS)' : ''} dan mempraktikkan langkah transaksi di sistem. Peserta dinyatakan lulus apabila nilai post-test minimal ${num(d.pass_score)} dan seluruh checklist praktik terpenuhi; sertifikat kompetensi akan terbit secara otomatis.${gate}`;
+  const cfgU = trnModCfg(s.module_no);
+  const pRule = trnAuto(s.module_no) ? `Selama sesi, peserta mempraktikkan transaksi dan mengerjakan post-test di aplikasi latihan SMMS (smms.fusion4app.com/latihan, login dengan nama dan password Portal SMMS masing-masing). Nilai akhir = ${num(cfgU.w_test)}% post-test + ${num(cfgU.w_practice)}% praktik. Peserta dinyatakan lulus apabila nilai akhir minimal ${num(d.pass_score)}, post-test minimal ${num(cfgU.min_test)}, dan praktik minimal ${num(cfgU.min_practice)}; sertifikat kompetensi akan terbit secara otomatis.${gate}` : `Di akhir sesi, peserta mengerjakan post-test di halaman Training SmartFin dengan akun masing-masing${SM ? ' (nama & password sama dengan Portal SMMS)' : ''} dan mempraktikkan langkah transaksi di sistem. Peserta dinyatakan lulus apabila nilai post-test minimal ${num(d.pass_score)} dan seluruh checklist praktik terpenuhi; sertifikat kompetensi akan terbit secara otomatis.${gate}`;
   const pClose = `Mengingat pentingnya training ini, kehadiran Bapak/Ibu sangat kami harapkan.${o.contact ? ` Informasi lebih lanjut dapat menghubungi ${o.contact}.` : ''} Atas perhatian dan kehadirannya, kami ucapkan terima kasih.`;
   // perkiraan tinggi isi setelah tabel untuk memutuskan tabel di halaman 1 atau lampiran
   const intro = (inl) => `Sehubungan dengan penerapan ${APP.long} (${APP.short}${SM ? ' BIMA' : ''}) di lingkungan PT Bilal Mitra Aryatama, dengan ini kami mengundang Bapak/Ibu yang namanya ${inl ? 'tercantum di bawah' : 'tercantum dalam daftar terlampir'} untuk mengikuti training pengguna yang akan dilaksanakan pada:`;
