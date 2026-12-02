@@ -2630,6 +2630,22 @@ function trnLatihanConfigForm(s) {
     });
   }).catch((e) => toast(e.message, true));
 }
+// Kirim daftar peserta sesi ke Sheet latihan. Peserta yang sudah LULUS modul ini tidak dikirim,
+// jadi otomatis hilang dari daftar login aplikasi latihan.
+async function trnLatihanKirim(s, c) {
+  const d = await api('fin_latihan_peserta', { p_session_id: s.session_id });
+  const lulus = new Set((s.results || []).filter((r) => r.passed).map((r) => r.result_id));
+  d.lulus = d.peserta.filter((p) => lulus.has(p.result_id));
+  d.peserta = d.peserta.filter((p) => !lulus.has(p.result_id));
+  let j;
+  try {
+    const res = await fetch(c.sheet_url, { method: 'POST', body: JSON.stringify({ action: 'peserta', key: c.sheet_key,
+      session_id: d.session_id, module_no: d.module_no, peserta: d.peserta.map((p) => ({ result_id: p.result_id, nama: p.nama, kode: p.kode })) }) });
+    j = await res.json();
+  } catch (e) { throw new Error('Google Sheet latihan tidak bisa dihubungi. Cek URL Web App di Pengaturan dan pastikan akses "Anyone".'); }
+  if (!j || j.ok !== true) throw new Error((j && j.message) || 'Sheet latihan menolak data');
+  return d;
+}
 async function trnLatihanSend(s, btn) {
   if (!trnLatSiap(s.module_no)) { toast(`Aplikasi latihan Modul ${trnNo(s.module_no)} belum tersedia`, true); return; }
   const old = btn ? btn.textContent : '';
@@ -2637,14 +2653,7 @@ async function trnLatihanSend(s, btn) {
   try {
     const c = await api('fin_latihan_config');
     if (!c.sheet_url || !c.sheet_key) { trnLatihanConfigForm(s); return; }
-    const d = await api('fin_latihan_peserta', { p_session_id: s.session_id });
-    let j;
-    try {
-      const res = await fetch(c.sheet_url, { method: 'POST', body: JSON.stringify({ action: 'peserta', key: c.sheet_key,
-        session_id: d.session_id, module_no: d.module_no, peserta: d.peserta.map((p) => ({ result_id: p.result_id, nama: p.nama, kode: p.kode })) }) });
-      j = await res.json();
-    } catch (e) { throw new Error('Google Sheet latihan tidak bisa dihubungi. Cek URL Web App di Pengaturan dan pastikan akses "Anyone".'); }
-    if (!j || j.ok !== true) throw new Error((j && j.message) || 'Sheet latihan menolak data');
+    const d = await trnLatihanKirim(s, c);
     trnLatihanResult(s, d, c);
   } catch (e) { toast(e.message, true); }
   finally { if (btn) { btn.disabled = false; btn.textContent = old; } }
@@ -2655,6 +2664,7 @@ function trnLatihanResult(s, d, c) {
     <div class="row-gap" style="justify-content:space-between;margin-bottom:8px"><a href="${esc(c.app_url)}" target="_blank" rel="noopener" class="btn ghost small">Buka aplikasi latihan ↗</a>
       <button type="button" class="btn ghost small" data-trn-lat-cfg="${s.session_id}">Pengaturan</button></div>
     <div class="scroll"><table class="rpt"><tr><th>Peserta terkirim</th><th>Login di aplikasi latihan</th></tr>${d.peserta.map((p) => `<tr><td>${esc(p.nama)}</td><td class="small">${esc(p.nama)} · Modul ${trnNo(s.module_no)} + password SMMS</td></tr>`).join('')}</table></div>
+    ${d.lulus && d.lulus.length ? `<p class="small" style="margin-top:10px">Sudah lulus, tidak ditampilkan lagi di aplikasi latihan: ${d.lulus.map((p) => esc(p.nama)).join(', ')}</p>` : ''}
     <p class="small muted" style="margin-top:10px">Peserta baru ditambahkan atau dihapus? Klik "Kirim peserta ke aplikasi latihan" lagi.</p>`, '', null);
 }
 
@@ -2675,7 +2685,15 @@ async function trnAmbilNilai(s, btn) {
     const r = await api('fin_set_training_practice_auto', { p_session_id: s.session_id,
       p_items: list.map((x) => ({ result_id: Number(x.result_id), nilai: x.nilai, status: x.status, detail: Object.assign({}, x.detail, { mulai: x.mulai, selesai: x.selesai }) })) });
     const belum = list.filter((x) => x.status !== 'SELESAI').map((x) => `${x.nama} (${x.status === 'BELUM' ? 'belum mulai' : 'belum klik Selesai'})`);
-    toast(`${r.updated} nilai praktik disimpan` + (belum.length ? ` · belum selesai: ${belum.join(', ')}` : ''), belum.length > 0);
+    // Peserta yang kini lulus dihapus dari daftar login aplikasi latihan.
+    let hilang = 0;
+    try {
+      await loadTraining();
+      const ns = (cache.trn.sessions || []).find((x) => x.session_id === s.session_id);
+      if (ns) { const dd = await trnLatihanKirim(ns, c); hilang = (dd.lulus || []).length; }
+    } catch (e) { /* daftar login diperbarui saat Kirim berikutnya */ }
+    toast(`${r.updated} nilai praktik disimpan` + (hilang ? ` · ${hilang} peserta lulus dihapus dari daftar login latihan` : '') +
+      (belum.length ? ` · belum selesai: ${belum.join(', ')}` : ''), belum.length > 0);
     trnReopen(s.session_id);
   } catch (e) { toast(e.message, true); }
   finally { if (btn) { btn.disabled = false; btn.textContent = old; } }
