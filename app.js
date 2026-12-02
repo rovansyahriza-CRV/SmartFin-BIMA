@@ -2465,6 +2465,12 @@ function renderTraining(d) {
   $('trnAdmin').hidden = !admin;
   $('newTrnBtn').hidden = !admin;
   $('trnCfgBtn').hidden = !d.is_all;
+  if (!$('trnTtdBtn')) {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'btn ghost'; b.id = 'trnTtdBtn'; b.textContent = 'Tanda tangan';
+    b.addEventListener('click', () => trnTtdForm());
+    $('trnCfgBtn').parentNode.insertBefore(b, $('trnCfgBtn'));
+  }
+  $('trnTtdBtn').hidden = !d.is_admin;
   if (!admin) return;
 
   // rekap karyawan × modul
@@ -2947,15 +2953,24 @@ async function printTrainingCert(id) {
   T(String(new Date(c.issued_at || Date.now()).getFullYear()), sx, sy + 6.2, F.sans, 5, GOLD, { cs: 0.7, align: 'center' });
 
   // tanda tangan
-  const sig = (x, name, role) => {
+  // Gambar tanda tangan (finance.training_signature) bila ada; selain itu nama ditulis dengan huruf tulisan tangan.
+  const sig = (x, name, role, img) => {
     const nmS = String(name || ''); let ss = 19; while (ss > 11 && width(nmS, F.script, ss) > 34) ss -= 1;
-    if (nmS) T(nmS, x + 17, 179.5, F.script, ss, [42, 58, 102], { align: 'center' });
+    let ok = false;
+    if (img) {
+      try {
+        const pr = doc.getImageProperties(img); let w = 38, h = w * pr.height / pr.width;
+        if (h > 16) { h = 16; w = h * pr.width / pr.height; }
+        doc.addImage(img, 'PNG', x + 17 - w / 2, 182.6 - h, w, h); ok = true;
+      } catch (e) { ok = false; }
+    }
+    if (!ok && nmS) T(nmS, x + 17, 179.5, F.script, ss, [42, 58, 102], { align: 'center' });
     doc.setDrawColor(...NAVY); doc.setLineWidth(0.22); doc.line(x, 183, x + 34, 183);
     T(nmS || ' ', x + 17, 187.6, F.b, 11, NAVY, { align: 'center' });
     T(role.toUpperCase(), x + 17, 192.6, F.sans, 6, MUTED, { cs: 0.5, align: 'center' });
   };
-  sig(168, c.trainer_name, `Trainer ${APP.short}`);
-  sig(208, c.director_name, 'Director');
+  sig(168, c.trainer_name, `Trainer ${APP.short}`, c.trainer_sig);
+  sig(208, c.director_name, 'Director', c.director_sig);
 
   // QR verifikasi
   const qr = window.qrcode(0, 'M'); qr.addData(verifyUrl(c.sign_code)); qr.make();
@@ -3182,6 +3197,96 @@ function buildInvitePdf({ s, mod, people, no, o, d, logo, fonts }) {
   }
   return doc;
 }
+
+// ---- tanda tangan sertifikat (Director & Trainer) ----
+// Foto tanda tangan di kertas putih dibersihkan di browser: latar dihapus (transparan), dipotong rapat, warna tinta biru tua.
+function trnTtdBersihkan(file) {
+  return new Promise((resolve, reject) => {
+    if (!file || !/^image\//.test(file.type)) return reject(new Error('Pilih file gambar (JPG/PNG)'));
+    const img = new Image(), url = URL.createObjectURL(file);
+    img.onload = () => {
+      try {
+        URL.revokeObjectURL(url);
+        const sc = Math.min(1, 1600 / Math.max(img.width, img.height)), W = Math.round(img.width * sc), H = Math.round(img.height * sc);
+        const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const cx = cv.getContext('2d', { willReadFrequently: true });
+        cx.drawImage(img, 0, 0, W, H);
+        // latar = gambar diperkecil lalu diperbesar (blur kasar) -> meratakan bayangan / pencahayaan
+        const sw = Math.max(8, Math.round(W / 24)), sh = Math.max(8, Math.round(H / 24));
+        const bc = document.createElement('canvas'); bc.width = sw; bc.height = sh; const bx = bc.getContext('2d'); bx.imageSmoothingQuality = 'high';
+        bx.filter = 'blur(2px)'; bx.drawImage(cv, 0, 0, sw, sh);
+        const bg = document.createElement('canvas'); bg.width = W; bg.height = H; const gx = bg.getContext('2d', { willReadFrequently: true }); gx.imageSmoothingQuality = 'high'; gx.drawImage(bc, 0, 0, W, H);
+        const px = cx.getImageData(0, 0, W, H), bp = gx.getImageData(0, 0, W, H).data, d = px.data;
+        const colN = new Int32Array(W), rowN = new Int32Array(H);
+        for (let i = 0, k = 0; i < d.length; i += 4, k++) {
+          const v = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2], b = Math.max(1, 0.299 * bp[i] + 0.587 * bp[i + 1] + 0.114 * bp[i + 2]);
+          let a = (200 - Math.min(255, v / b * 255)) / 120; a = a < 0.15 ? 0 : Math.min(1, a);
+          d[i] = 20; d[i + 1] = 30; d[i + 2] = 60; d[i + 3] = Math.round(a * 255);
+          if (a > 0.35) { colN[k % W]++; rowN[(k / W) | 0]++; }
+        }
+        // batas tanda tangan dari kepadatan tinta (titik / noda kecil di kertas diabaikan)
+        const batas = (arr) => {
+          const n = arr.length, w = Math.max(5, Math.round(n / 60)), tot = arr.reduce((a, b) => a + b, 0), min = Math.max(6, tot * 0.004);
+          let a = -1, b = -1, run = 0;
+          for (let i = 0; i < n; i++) { run += arr[i] - (i >= w ? arr[i - w] : 0); if (run >= min) { if (a < 0) a = Math.max(0, i - w); b = i; } }
+          return [a, b];
+        };
+        let [x0, x1] = batas(colN), [y0, y1] = batas(rowN);
+        if (x0 < 0 || y0 < 0) return reject(new Error('Tanda tangan tidak terdeteksi. Pakai foto tinta gelap di kertas putih.'));
+        cx.putImageData(px, 0, 0);
+        const m = 16; x0 = Math.max(0, x0 - m); y0 = Math.max(0, y0 - m); x1 = Math.min(W - 1, x1 + m); y1 = Math.min(H - 1, y1 + m);
+        const cw = x1 - x0 + 1, ch = y1 - y0 + 1, f = Math.min(1, 800 / cw, 360 / ch);
+        const out = document.createElement('canvas'); out.width = Math.round(cw * f); out.height = Math.round(ch * f);
+        const ox = out.getContext('2d'); ox.imageSmoothingQuality = 'high'; ox.drawImage(cv, x0, y0, cw, ch, 0, 0, out.width, out.height);
+        const data = out.toDataURL('image/png');
+        if (data.length > 400000) return reject(new Error('Hasil gambar terlalu besar, pakai foto yang lebih kecil'));
+        resolve(data);
+      } catch (e) { reject(e); }
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Gambar tidak bisa dibaca')); };
+    img.src = url;
+  });
+}
+async function trnTtdForm() {
+  let t;
+  try { t = await api('fin_training_signatures'); } catch (e) { toast(e.message, true); return; }
+  const d = cache.trn || {}, items = t.items || [], byKey = new Map(items.map((x) => [x.sig_key, x]));
+  const trainers = new Map();
+  (d.sessions || []).forEach((x) => { if (x.trainer_id) trainers.set(Number(x.trainer_id), x.trainer_name); });
+  items.filter((x) => String(x.sig_key).startsWith('TRAINER:')).forEach((x) => trainers.set(Number(x.employee_id), x.name || trainers.get(Number(x.employee_id)) || ''));
+  const row = (key, label, sub, empId, nama, boleh) => {
+    const it = byKey.get(key);
+    return `<tr><td><b>${esc(label)}</b><div class="small muted">${esc(sub)}</div></td>
+      <td style="width:200px"><div data-ttd-prev="${esc(key)}" style="height:64px;display:flex;align-items:center;justify-content:center;background:#fffaf0;border:1px dashed var(--line);border-radius:8px">${it ? `<img src="${it.image}" alt="Tanda tangan ${esc(label)}" style="max-height:60px;max-width:190px">` : '<span class="small muted">belum ada</span>'}</div></td>
+      <td>${boleh ? `<input type="file" accept="image/*" data-ttd-file="${esc(key)}" data-ttd-emp="${empId || ''}" data-ttd-nama="${esc(nama || '')}" aria-label="Foto tanda tangan ${esc(label)}">
+        ${it ? `<button type="button" class="btn ghost small" data-ttd-del="${esc(key)}" data-ttd-emp="${empId || ''}" style="margin-top:6px">Hapus</button>` : ''}` : '<span class="small muted">Hanya FIN-SUPER</span>'}</td></tr>`;
+  };
+  openCash('Tanda tangan sertifikat', 'Unggah foto tanda tangan (tinta gelap di kertas putih). Latar otomatis dihapus dan langsung tersimpan. Tanda tangan tercetak di sertifikat berikutnya yang dibuka / dicetak ulang.', `
+    <div class="scroll"><table class="rpt"><tr><th>Penanda tangan</th><th>Tanda tangan</th><th>Ganti</th></tr>
+      ${row('DIRECTOR', d.director_name || 'Director', 'Director (Pengaturan Training)', '', d.director_name, t.can_director)}
+      ${[...trainers.entries()].map(([id, nm]) => row('TRAINER:' + id, nm || ('ID ' + id), 'Trainer', id, nm, true)).join('')}
+    </table></div>
+    <p class="small muted" style="margin-top:8px">Trainer muncul di daftar setelah memegang minimal satu sesi training.</p>`, '', null);
+}
+document.addEventListener('change', async (ev) => {
+  const el = ev.target.closest('[data-ttd-file]'); if (!el || !el.files || !el.files[0]) return;
+  const key = el.dataset.ttdFile;
+  try {
+    const img = await trnTtdBersihkan(el.files[0]);
+    await api('fin_save_training_signature', { p_key: key === 'DIRECTOR' ? 'DIRECTOR' : 'TRAINER', p_employee_id: el.dataset.ttdEmp ? Number(el.dataset.ttdEmp) : null,
+      p_name: el.dataset.ttdNama || null, p_image: img });
+    const pv = document.querySelector(`[data-ttd-prev="${CSS.escape(key)}"]`); if (pv) pv.innerHTML = `<img src="${img}" alt="" style="max-height:60px;max-width:190px">`;
+    toast('Tanda tangan tersimpan');
+  } catch (e) { toast(e.message, true); }
+  finally { el.value = ''; }
+});
+document.addEventListener('click', async (ev) => {
+  const el = ev.target.closest('[data-ttd-del]'); if (!el) return;
+  const key = el.dataset.ttdDel;
+  try {
+    await api('fin_save_training_signature', { p_key: key === 'DIRECTOR' ? 'DIRECTOR' : 'TRAINER', p_employee_id: el.dataset.ttdEmp ? Number(el.dataset.ttdEmp) : null, p_name: null, p_image: null });
+    toast('Tanda tangan dihapus'); trnTtdForm();
+  } catch (e) { toast(e.message, true); }
+});
 
 $('newTrnBtn').addEventListener('click', () => cache.trn && trnSessionForm(null));
 $('trnCfgBtn').addEventListener('click', () => {
