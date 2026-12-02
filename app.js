@@ -2347,7 +2347,7 @@ const TRN_NEED = {
 };
 const trnIsSmms = (no) => Number(no) >= 11;
 // Modul SMMS yang aplikasi latihannya (praktik + penilaian) sudah tersedia.
-const TRN_LATIHAN_SIAP = [12];
+const TRN_LATIHAN_SIAP = [11, 12];
 const trnLatSiap = (no) => TRN_LATIHAN_SIAP.includes(Number(no));
 // label nomor modul: 1–7 tetap, 11–15 tampil "SMMS 1–5"
 const trnNo = (no) => (trnIsSmms(no) ? `SMMS ${Number(no) - 10}` : (no ?? ''));
@@ -2695,7 +2695,7 @@ function trnRapor(s, r) {
   const d = r.practice_detail || {}, tabel = (t) => !t ? '' : `<div class="doc-box" style="margin-top:12px"><div class="doc-box-head"><b>${esc(t.judul)}</b> <span class="badge">${num(t.nilai)} / 100</span></div>
     <div class="scroll"><table class="rpt"><tr><th>Aspek</th><th>Keterangan</th><th class="num">Poin</th></tr>${(t.rincian || []).map((x) => `<tr><td>${esc(x.label)}</td><td class="small">${esc(x.ket)}</td><td class="num">${x.maks ? `${num(x.poin)}/${num(x.maks)}` : num(x.poin)}</td></tr>`).join('')}</table></div></div>`;
   openCash(`Rapor praktik · ${r.employee_name}`, `Nilai praktik ${r.practice_score == null ? '—' : num(r.practice_score)}${r.practice_reason ? ' (dikoreksi trainer)' : ''} · otomatis ${r.practice_auto == null ? '—' : num(r.practice_auto)} · status ${r.practice_status || '-'}${d.mulai ? ' · mulai ' + esc(d.mulai) : ''}${d.selesai ? ' · selesai ' + esc(d.selesai) : ''}`,
-    `${r.practice_reason ? `<p class="small" style="color:var(--warn)">Koreksi: ${esc(r.practice_reason)}</p>` : ''}${tabel(d.tugas1)}${tabel(d.tugas2)}`, '', null);
+    `${r.practice_reason ? `<p class="small" style="color:var(--warn)">Koreksi: ${esc(r.practice_reason)}</p>` : ''}${Object.keys(d).filter((k) => d[k] && d[k].rincian).map((k) => tabel(d[k])).join('')}`, '', null);
 }
 
 // ---- post-test peserta ----
