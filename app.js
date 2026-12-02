@@ -2346,6 +2346,9 @@ const TRN_NEED = {
     match: ['tv', 'trv', 'terima vendor', 'pengirim barang', 'penerima barang', 'serah terima barang'] },
 };
 const trnIsSmms = (no) => Number(no) >= 11;
+// Modul SMMS yang aplikasi latihannya (praktik + penilaian) sudah tersedia.
+const TRN_LATIHAN_SIAP = [12];
+const trnLatSiap = (no) => TRN_LATIHAN_SIAP.includes(Number(no));
 // label nomor modul: 1–7 tetap, 11–15 tampil "SMMS 1–5"
 const trnNo = (no) => (trnIsSmms(no) ? `SMMS ${Number(no) - 10}` : (no ?? ''));
 const trnShortNo = (no) => (trnIsSmms(no) ? `S${Number(no) - 10}` : `M${no}`);
@@ -2403,11 +2406,11 @@ const trnPracScore = (r) => r.practice_score == null
 const trnFinal = (r) => r.final_score == null ? '' : `<div class="small muted">Nilai akhir ${num(r.final_score)}</div>`;
 // Kode login aplikasi latihan SMMS milik peserta (muncul setelah trainer mengirim peserta).
 const trnLatKode = (d, r) => {
-  if (!trnIsSmms(r.module_no) || !d.latihan) return '';
+  if (!trnLatSiap(r.module_no) || !d.latihan) return '';
   const it = (d.latihan.items || []).find((x) => x.result_id === r.result_id);
-  if (!it) return '<div class="small muted" style="margin-top:4px">Kode latihan: menunggu trainer</div>';
-  return `<div class="small" style="margin-top:6px">Kode latihan <span class="code-chip" style="font-family:monospace;letter-spacing:.12em">${esc(it.kode)}</span>
-    <div><a href="${esc(d.latihan.app_url)}" target="_blank" rel="noopener">Buka aplikasi latihan ↗</a></div></div>`;
+  if (!it) return '<div class="small muted" style="margin-top:4px">Aplikasi latihan: menunggu trainer</div>';
+  return `<div class="small" style="margin-top:6px"><a href="${esc(d.latihan.app_url)}" target="_blank" rel="noopener">Praktik & post-test di aplikasi latihan ↗</a>
+    <div class="muted">Login: nama + Modul ${trnNo(r.module_no)} + password SMMS</div></div>`;
 };
 function renderTraining(d) {
   cache.trn = d;
@@ -2567,7 +2570,7 @@ function trnPeopleForm(s) {
     ? `Nilai praktik otomatis dari aplikasi latihan. Nilai akhir = ${num(cfg.w_test)}% post-test + ${num(cfg.w_practice)}% praktik. Lulus = nilai akhir ≥ ${num(d.pass_score)}, post-test ≥ ${num(cfg.min_test)}, dan praktik ≥ ${num(cfg.min_practice)}`
     : `Lulus = nilai ≥ ${num(d.pass_score)} dan semua checklist praktik tercentang`}; sertifikat terbit otomatis.`, `
     ${trnEmpList()}
-    ${s.results.length ? `<div class="row-gap" style="justify-content:flex-end;margin-bottom:8px">${trnIsSmms(s.module_no) ? `<button type="button" class="btn ${auto ? 'ghost' : 'primary'} small" data-trn-lat="${s.session_id}">Kirim peserta ke aplikasi latihan</button>` : ''}${auto ? `<button type="button" class="btn primary small" data-trn-ambil="${s.session_id}">Ambil nilai praktik</button>` : ''}<button type="button" class="btn ghost small" data-trn-inv-all="${s.session_id}">Undangan PDF (${s.results.length} peserta)</button></div>` : ''}
+    ${s.results.length ? `<div class="row-gap" style="justify-content:flex-end;margin-bottom:8px">${trnLatSiap(s.module_no) ? `<button type="button" class="btn ${auto ? 'ghost' : 'primary'} small" data-trn-lat="${s.session_id}">Kirim peserta ke aplikasi latihan</button>` : (trnIsSmms(s.module_no) ? '<span class="small muted" style="align-self:center">Aplikasi latihan modul ini belum tersedia</span>' : '')}${auto ? `<button type="button" class="btn primary small" data-trn-ambil="${s.session_id}">Ambil nilai praktik</button>` : ''}<button type="button" class="btn ghost small" data-trn-inv-all="${s.session_id}">Undangan PDF (${s.results.length} peserta)</button></div>` : ''}
     <div class="scroll"><table class="rpt"><tr><th>Peserta</th><th class="num">Post-test</th><th class="center">Praktik</th><th>Hasil</th><th></th></tr>${rows}</table></div>
     <div class="doc-box" style="margin-top:14px"><div class="doc-box-head"><b>Tambah peserta</b></div>
       <div class="row-gap" style="flex-wrap:nowrap"><input id="tEmp" list="trnEmpList" placeholder="Ketik nama lalu Enter / klik Tambah" style="flex:1">
@@ -2628,6 +2631,7 @@ function trnLatihanConfigForm(s) {
   }).catch((e) => toast(e.message, true));
 }
 async function trnLatihanSend(s, btn) {
+  if (!trnLatSiap(s.module_no)) { toast(`Aplikasi latihan Modul ${trnNo(s.module_no)} belum tersedia`, true); return; }
   const old = btn ? btn.textContent : '';
   if (btn) { btn.disabled = true; btn.textContent = 'Mengirim…'; }
   try {
@@ -2647,13 +2651,11 @@ async function trnLatihanSend(s, btn) {
 }
 function trnLatihanResult(s, d, c) {
   const mod = trnMod(s.module_no);
-  const list = d.peserta.map((p) => `${p.nama}\t${p.kode}`).join('\n');
-  openCash(`Aplikasi latihan · Modul ${trnNo(s.module_no)} ${mod.name || ''}`, `${d.peserta.length} peserta terkirim ke Google Sheet latihan. Peserta membuka ${c.app_url}, mengetik namanya, lalu memasukkan kode di bawah sebagai password. Kode juga tampil di menu Training SmartFin masing-masing peserta.`, `
+  openCash(`Aplikasi latihan · Modul ${trnNo(s.module_no)} ${mod.name || ''}`, `${d.peserta.length} peserta terkirim. Peserta membuka ${c.app_url}, mengetik namanya, memilih "Modul ${trnNo(s.module_no)}", lalu login dengan password SMMS / Fusion4 masing-masing. Praktik, nilai praktik, dan post-test dikerjakan di aplikasi latihan.`, `
     <div class="row-gap" style="justify-content:space-between;margin-bottom:8px"><a href="${esc(c.app_url)}" target="_blank" rel="noopener" class="btn ghost small">Buka aplikasi latihan ↗</a>
-      <div class="row-gap"><button type="button" class="btn ghost small" data-trn-lat-copy="${esc(list)}">Salin daftar kode</button>
-      <button type="button" class="btn ghost small" data-trn-lat-cfg="${s.session_id}">Pengaturan</button></div></div>
-    <div class="scroll"><table class="rpt"><tr><th>Peserta</th><th>Kode latihan</th></tr>${d.peserta.map((p) => `<tr><td>${esc(p.nama)}</td><td><span class="code-chip" style="font-family:monospace;letter-spacing:.12em;font-size:15px">${esc(p.kode)}</span></td></tr>`).join('')}</table></div>
-    <p class="small muted" style="margin-top:10px">Peserta baru ditambahkan atau dihapus? Klik "Kirim peserta ke aplikasi latihan" lagi. Kode peserta lama tidak berubah.</p>`, '', null);
+      <button type="button" class="btn ghost small" data-trn-lat-cfg="${s.session_id}">Pengaturan</button></div>
+    <div class="scroll"><table class="rpt"><tr><th>Peserta terkirim</th><th>Login di aplikasi latihan</th></tr>${d.peserta.map((p) => `<tr><td>${esc(p.nama)}</td><td class="small">${esc(p.nama)} · Modul ${trnNo(s.module_no)} + password SMMS</td></tr>`).join('')}</table></div>
+    <p class="small muted" style="margin-top:10px">Peserta baru ditambahkan atau dihapus? Klik "Kirim peserta ke aplikasi latihan" lagi.</p>`, '', null);
 }
 
 // Ambil nilai praktik dari Google Sheet latihan lalu simpan ke database (nilai akhir & sertifikat dihitung server).
