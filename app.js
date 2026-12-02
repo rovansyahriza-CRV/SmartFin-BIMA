@@ -2347,7 +2347,7 @@ const TRN_NEED = {
 };
 const trnIsSmms = (no) => Number(no) >= 11;
 // Modul SMMS yang aplikasi latihannya (praktik + penilaian) sudah tersedia.
-const TRN_LATIHAN_SIAP = [11, 12];
+const TRN_LATIHAN_SIAP = [11, 12, 13];
 const trnLatSiap = (no) => TRN_LATIHAN_SIAP.includes(Number(no));
 // label nomor modul: 1–7 tetap, 11–15 tampil "SMMS 1–5"
 const trnNo = (no) => (trnIsSmms(no) ? `SMMS ${Number(no) - 10}` : (no ?? ''));
