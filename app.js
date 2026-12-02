@@ -2835,10 +2835,26 @@ const tglPanjang = (ts, withTime) => {
   return `${g('day')} ${g('month')} ${g('year')}${withTime ? `, ${g('hour')}:${g('minute')} WITA` : ''}`;
 };
 
+function trnSigPng(src) {
+  if (!src) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const im = new Image();
+    im.onload = () => {
+      try {
+        const cv = document.createElement('canvas'); cv.width = im.naturalWidth; cv.height = im.naturalHeight;
+        cv.getContext('2d').drawImage(im, 0, 0); resolve(cv.toDataURL('image/png'));
+      } catch (e) { resolve(null); }
+    };
+    im.onerror = () => resolve(null);
+    im.src = src;
+  });
+}
 async function printTrainingCert(id) {
   const [c] = await Promise.all([api('fin_training_cert', { p_cert_id: Number(id) }), loadPdfLib()]);
   const logo = await logoDataUrl().catch(() => null);
   const fonts = await certFonts().catch(() => null);
+  // Tanda tangan diubah dulu ke PNG RGBA standar lewat canvas (PNG berpalet bisa membuat PDF rusak di Acrobat).
+  c.trainer_sig = await trnSigPng(c.trainer_sig); c.director_sig = await trnSigPng(c.director_sig);
   const { jsPDF } = window.jspdf;
   const doc = new jsPDF({ unit: 'mm', format: 'a4', orientation: 'landscape' });
   const W = 297, H = 210, CX = W / 2;
