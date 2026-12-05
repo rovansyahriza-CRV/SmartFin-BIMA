@@ -175,11 +175,33 @@
     watermark(g, W, H);
     return c;
   }
+  function gambarKoran(n) {
+    const rows = (n.rows || []).slice().sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+    const W = 820, H = 250 + rows.length * 30, c = document.createElement('canvas'); c.width = W; c.height = H;
+    const g = c.getContext('2d'), f = (v) => Number(v).toLocaleString('id-ID');
+    g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); g.fillStyle = '#1f3a68'; g.fillRect(0, 0, W, 56);
+    g.fillStyle = '#fff'; g.font = 'bold 20px sans-serif'; g.textAlign = 'left'; g.fillText('REKENING KORAN', 24, 36);
+    g.textAlign = 'right'; g.font = '14px sans-serif'; g.fillText(n.bank, W - 24, 34);
+    g.fillStyle = '#1f2329'; g.textAlign = 'left'; g.font = '14px sans-serif';
+    g.fillText('PT Bilal Mitra Aryatama · No. rekening ' + n.no, 24, 84); g.fillText('Periode ' + n.periode, 24, 104);
+    let y = 140; g.fillStyle = '#eef2f8'; g.fillRect(16, y - 20, W - 32, 28); g.fillStyle = '#1f2329'; g.font = 'bold 13px sans-serif';
+    g.fillText('Tanggal', 24, y); g.fillText('Keterangan', 130, y); g.textAlign = 'right'; g.fillText('Debet', 560, y); g.fillText('Kredit', 680, y); g.fillText('Saldo', W - 24, y);
+    g.font = '13px sans-serif'; y += 30; let bal = Number(n.saldo_awal || 0);
+    g.textAlign = 'left'; g.fillText('', 24, y); g.fillText('SALDO AWAL', 130, y); g.textAlign = 'right'; g.fillText(f(bal), W - 24, y); y += 30;
+    rows.forEach((r) => {
+      bal += Number(r[2]); g.textAlign = 'left'; g.fillText(r[0], 24, y); g.fillText(String(r[1]).slice(0, 44), 130, y); g.textAlign = 'right';
+      if (r[2] < 0) g.fillText(f(-r[2]), 560, y); else g.fillText(f(r[2]), 680, y); g.fillText(f(bal), W - 24, y); y += 30;
+    });
+    g.strokeStyle = '#999'; g.beginPath(); g.moveTo(16, y - 18); g.lineTo(W - 16, y - 18); g.stroke();
+    g.font = 'bold 15px sans-serif'; g.textAlign = 'left'; g.fillText('SALDO AKHIR', 130, y + 6); g.textAlign = 'right'; g.fillText('Rp ' + f(bal), W - 24, y + 6);
+    watermark(g, W, H);
+    return c;
+  }
   function unduhNota(n, jenis) {
-    if (n.jenis === 'invoice' || n.jenis === 'timesheet' || n.jenis === 'jaminan') {
-      const c = jenis === 'faktur' ? gambarFaktur(n) : n.jenis === 'timesheet' ? gambarTimesheet(n) : n.jenis === 'jaminan' ? gambarJaminan(n) : gambarInvoice(n);
+    if (n.jenis === 'invoice' || n.jenis === 'timesheet' || n.jenis === 'jaminan' || n.jenis === 'koran') {
+      const c = jenis === 'faktur' ? gambarFaktur(n) : n.jenis === 'timesheet' ? gambarTimesheet(n) : n.jenis === 'jaminan' ? gambarJaminan(n) : n.jenis === 'koran' ? gambarKoran(n) : gambarInvoice(n);
       const a = document.createElement('a'); a.href = c.toDataURL('image/png');
-      a.download = `${jenis === 'faktur' ? 'faktur' : n.jenis}-${String(n.no).replace(/[^A-Za-z0-9-]/g, '-')}.png`;
+      a.download = `${jenis === 'faktur' ? 'faktur' : n.jenis}-${String(n.jenis === 'koran' ? n.bank.split(' ')[0] + n.no : n.no).replace(/[^A-Za-z0-9-]/g, '-')}.png`;
       document.body.appendChild(a); a.click(); a.remove(); return;
     }
     let c = gambarNota(n);
