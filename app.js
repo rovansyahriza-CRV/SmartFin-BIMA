@@ -2347,7 +2347,9 @@ const TRN_NEED = {
 };
 const trnIsSmms = (no) => Number(no) >= 11;
 // Modul SMMS yang aplikasi latihannya (praktik + penilaian) sudah tersedia.
-const TRN_LATIHAN_SIAP = [11, 12, 13, 14, 15];
+const TRN_LATIHAN_SIAP = [1, 11, 12, 13, 14, 15];
+// Modul SmartFin (1–7) dilatih di fin.fusion4app.com/latihan/, modul SMMS (11+) di smms.fusion4app.com/latihan/.
+const trnLatUrl = (no, c) => Number(no) < 11 ? ((c && c.app_url_fin) || 'https://fin.fusion4app.com/latihan/') : ((c && c.app_url) || 'https://smms.fusion4app.com/latihan/');
 const trnLatSiap = (no) => TRN_LATIHAN_SIAP.includes(Number(no));
 // label nomor modul: 1–7 tetap, 11–15 tampil "SMMS 1–5"
 const trnNo = (no) => (trnIsSmms(no) ? `SMMS ${Number(no) - 10}` : (no ?? ''));
@@ -2409,7 +2411,7 @@ const trnLatKode = (d, r) => {
   if (!trnLatSiap(r.module_no) || !d.latihan) return '';
   const it = (d.latihan.items || []).find((x) => x.result_id === r.result_id);
   if (!it) return '<div class="small muted" style="margin-top:4px">Aplikasi latihan: menunggu trainer</div>';
-  return `<div class="small" style="margin-top:6px"><a href="${esc(d.latihan.app_url)}" target="_blank" rel="noopener">Praktik & post-test di aplikasi latihan ↗</a>
+  return `<div class="small" style="margin-top:6px"><a href="${esc(trnLatUrl(r.module_no, d.latihan))}" target="_blank" rel="noopener">Praktik & post-test di aplikasi latihan ↗</a>
     <div class="muted">Login: nama + Modul ${trnNo(r.module_no)} + password SMMS</div></div>`;
 };
 function renderTraining(d) {
@@ -2666,8 +2668,8 @@ async function trnLatihanSend(s, btn) {
 }
 function trnLatihanResult(s, d, c) {
   const mod = trnMod(s.module_no);
-  openCash(`Aplikasi latihan · Modul ${trnNo(s.module_no)} ${mod.name || ''}`, `${d.peserta.length} peserta terkirim. Peserta membuka ${c.app_url}, mengetik namanya, memilih "Modul ${trnNo(s.module_no)}", lalu login dengan password SMMS / Fusion4 masing-masing. Praktik, nilai praktik, dan post-test dikerjakan di aplikasi latihan.`, `
-    <div class="row-gap" style="justify-content:space-between;margin-bottom:8px"><a href="${esc(c.app_url)}" target="_blank" rel="noopener" class="btn ghost small">Buka aplikasi latihan ↗</a>
+  openCash(`Aplikasi latihan · Modul ${trnNo(s.module_no)} ${mod.name || ''}`, `${d.peserta.length} peserta terkirim. Peserta membuka ${trnLatUrl(s.module_no, c)}, mengetik namanya, memilih "Modul ${trnNo(s.module_no)}", lalu login dengan password SMMS / Fusion4 masing-masing. Praktik, nilai praktik, dan post-test dikerjakan di aplikasi latihan.`, `
+    <div class="row-gap" style="justify-content:space-between;margin-bottom:8px"><a href="${esc(trnLatUrl(s.module_no, c))}" target="_blank" rel="noopener" class="btn ghost small">Buka aplikasi latihan ↗</a>
       <button type="button" class="btn ghost small" data-trn-lat-cfg="${s.session_id}">Pengaturan</button></div>
     <div class="scroll"><table class="rpt"><tr><th>Peserta terkirim</th><th>Login di aplikasi latihan</th></tr>${d.peserta.map((p) => `<tr><td>${esc(p.nama)}</td><td class="small">${esc(p.nama)} · Modul ${trnNo(s.module_no)} + password SMMS</td></tr>`).join('')}</table></div>
     ${d.lulus && d.lulus.length ? `<p class="small" style="margin-top:10px">Sudah lulus, tidak ditampilkan lagi di aplikasi latihan: ${d.lulus.map((p) => esc(p.nama)).join(', ')}</p>` : ''}
@@ -3134,7 +3136,7 @@ function buildInvitePdf({ s, mod, people, no, o, d, logo, fonts }) {
   const prep = String(o.prep || '').split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
   const gate = mod.gate_on ? ' Kelulusan modul ini juga menjadi syarat untuk dapat melakukan approval terkait di SmartFin.' : '';
   const cfgU = trnModCfg(s.module_no);
-  const pRule = trnAuto(s.module_no) ? `Selama sesi, peserta mempraktikkan transaksi dan mengerjakan post-test di aplikasi latihan SMMS (smms.fusion4app.com/latihan, login dengan nama dan password Portal SMMS masing-masing). Nilai akhir = ${num(cfgU.w_test)}% post-test + ${num(cfgU.w_practice)}% praktik. Peserta dinyatakan lulus apabila nilai akhir minimal ${num(d.pass_score)}, post-test minimal ${num(cfgU.min_test)}, dan praktik minimal ${num(cfgU.min_practice)}; sertifikat kompetensi akan terbit secara otomatis.${gate}` : `Di akhir sesi, peserta mengerjakan post-test di halaman Training SmartFin dengan akun masing-masing${SM ? ' (nama & password sama dengan Portal SMMS)' : ''} dan mempraktikkan langkah transaksi di sistem. Peserta dinyatakan lulus apabila nilai post-test minimal ${num(d.pass_score)} dan seluruh checklist praktik terpenuhi; sertifikat kompetensi akan terbit secara otomatis.${gate}`;
+  const pRule = trnAuto(s.module_no) ? `Selama sesi, peserta mempraktikkan transaksi dan mengerjakan post-test di aplikasi latihan ${Number(s.module_no) < 11 ? 'SmartFin (fin.fusion4app.com/latihan' : 'SMMS (smms.fusion4app.com/latihan'}, login dengan nama dan password Portal SMMS masing-masing). Nilai akhir = ${num(cfgU.w_test)}% post-test + ${num(cfgU.w_practice)}% praktik. Peserta dinyatakan lulus apabila nilai akhir minimal ${num(d.pass_score)}, post-test minimal ${num(cfgU.min_test)}, dan praktik minimal ${num(cfgU.min_practice)}; sertifikat kompetensi akan terbit secara otomatis.${gate}` : `Di akhir sesi, peserta mengerjakan post-test di halaman Training SmartFin dengan akun masing-masing${SM ? ' (nama & password sama dengan Portal SMMS)' : ''} dan mempraktikkan langkah transaksi di sistem. Peserta dinyatakan lulus apabila nilai post-test minimal ${num(d.pass_score)} dan seluruh checklist praktik terpenuhi; sertifikat kompetensi akan terbit secara otomatis.${gate}`;
   const pClose = `Mengingat pentingnya training ini, kehadiran Bapak/Ibu sangat kami harapkan.${o.contact ? ` Informasi lebih lanjut dapat menghubungi ${o.contact}.` : ''} Atas perhatian dan kehadirannya, kami ucapkan terima kasih.`;
   // perkiraan tinggi isi setelah tabel untuk memutuskan tabel di halaman 1 atau lampiran
   const intro = (inl) => `Sehubungan dengan penerapan ${APP.long} (${APP.short}${SM ? ' BIMA' : ''}) di lingkungan PT Bilal Mitra Aryatama, dengan ini kami mengundang Bapak/Ibu yang namanya ${inl ? 'tercantum di bawah' : 'tercantum dalam daftar terlampir'} untuk mengikuti training pengguna yang akan dilaksanakan pada:`;
