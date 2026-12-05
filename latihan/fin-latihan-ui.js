@@ -111,7 +111,66 @@
     g.fillStyle = 'rgba(217,78,52,.16)'; g.font = 'bold 54px sans-serif'; g.save(); g.translate(W / 2, H / 2 + 20); g.rotate(-0.35); g.fillText('LATIHAN', 0, 0); g.restore();
     return c;
   }
+  const watermark = (g, W, H) => { g.fillStyle = 'rgba(217,78,52,.16)'; g.font = 'bold 64px sans-serif'; g.textAlign = 'center'; g.save(); g.translate(W / 2, H / 2 + 20); g.rotate(-0.35); g.fillText('LATIHAN', 0, 0); g.restore(); };
+  // invoice vendor (Modul 2)
+  function gambarInvoice(n) {
+    const W = 760, items = n.items || [], H = 440 + items.length * 34 + (n.mob ? 30 : 0);
+    const c = document.createElement('canvas'); c.width = W; c.height = H;
+    const g = c.getContext('2d'), f = (v) => Number(v).toLocaleString('id-ID');
+    g.fillStyle = '#ffffff'; g.fillRect(0, 0, W, H); g.fillStyle = '#B8441A'; g.fillRect(0, 0, W, 8);
+    g.fillStyle = '#1f2329'; g.textAlign = 'left'; g.font = 'bold 24px sans-serif'; g.fillText(n.toko, 36, 52);
+    g.font = '14px sans-serif'; g.fillStyle = '#555'; g.fillText(n.alamat || '', 36, 74); g.fillText('NPWP ' + (n.npwp || '-'), 36, 94);
+    g.textAlign = 'right'; g.fillStyle = '#1f2329'; g.font = 'bold 30px sans-serif'; g.fillText('INVOICE', W - 36, 56);
+    g.font = '14px sans-serif';
+    [['No. Invoice', n.no], ['Tanggal', n.tanggal], ['Jatuh tempo', n.due], ['Ref. PO/SO', n.po]].forEach(([k, v], i) => { g.fillStyle = '#666'; g.fillText(k, W - 200, 86 + i * 20); g.fillStyle = '#1f2329'; g.fillText(v, W - 36, 86 + i * 20); });
+    g.textAlign = 'left'; g.fillStyle = '#666'; g.fillText('Kepada:', 36, 140); g.fillStyle = '#1f2329'; g.font = 'bold 15px sans-serif'; g.fillText(n.kepada || 'PT Bilal Mitra Aryatama', 36, 160);
+    g.font = '13px sans-serif'; g.fillStyle = '#555'; g.fillText('Balikpapan, Kalimantan Timur', 36, 178);
+    let y = 214; g.fillStyle = '#f3efe8'; g.fillRect(30, y - 20, W - 60, 30); g.fillStyle = '#1f2329'; g.font = 'bold 13px sans-serif';
+    g.fillText('Uraian', 40, y); g.textAlign = 'right'; g.fillText('Qty', W - 300, y); g.fillText('Harga satuan', W - 170, y); g.fillText('Jumlah', W - 40, y);
+    g.font = '14px sans-serif'; y += 34;
+    const baris = (ur, q, h, j) => { g.textAlign = 'left'; g.fillText(ur, 40, y); g.textAlign = 'right'; if (q !== '') g.fillText(q, W - 300, y); if (h !== '') g.fillText(h, W - 170, y); g.fillText(j, W - 40, y); y += 34; };
+    items.forEach((it) => baris(String(it[0]).slice(0, 46), f(it[1]), f(it[2]), f(it[1] * it[2])));
+    if (n.mob) baris('Biaya mobilisasi', '', '', f(n.mob));
+    g.strokeStyle = '#ccc'; g.beginPath(); g.moveTo(30, y - 18); g.lineTo(W - 30, y - 18); g.stroke(); y += 6;
+    const tot = (k, v, b) => { g.font = (b ? 'bold 17px' : '14px') + ' sans-serif'; g.textAlign = 'right'; g.fillText(k, W - 200, y); g.fillText(v, W - 40, y); y += b ? 32 : 26; };
+    tot('Subtotal (DPP)', f(n.subtotal)); tot('PPN 11%', f(n.ppn)); tot('TOTAL', 'Rp ' + f(n.total), true);
+    g.textAlign = 'left'; g.font = '13px sans-serif'; g.fillStyle = '#555';
+    g.fillText('Faktur Pajak No. ' + (n.faktur || '-') + ' (terlampir)', 36, y + 10);
+    if (n.catatan) g.fillText('Catatan: ' + n.catatan, 36, y + 30);
+    g.fillText('Pembayaran ke rekening ' + n.toko + ' sesuai data vendor.', 36, y + (n.catatan ? 50 : 30));
+    watermark(g, W, H);
+    return c;
+  }
+  function gambarFaktur(n) {
+    const c = document.createElement('canvas'); c.width = 620; c.height = 340;
+    const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, 620, 340); g.fillStyle = '#1f2329'; g.textAlign = 'left';
+    g.font = 'bold 20px sans-serif'; g.fillText('FAKTUR PAJAK', 30, 44); g.font = '15px sans-serif';
+    const no = n.faktur || ('010.000-26.' + String(n.no).replace(/\D/g, '').padStart(8, '0'));
+    const dpp = n.jenis === 'invoice' ? n.subtotal : n.total - n.ppn;
+    [['Penjual', n.toko], ['Pembeli', n.jenis === 'invoice' ? (n.kepada || 'PT Bilal Mitra Aryatama') : 'PT Bilal Mitra Aryatama'], ['No. Faktur', no], ['Tanggal', n.tanggal],
+      ['DPP', rp(dpp)], ['PPN', rp(n.ppn)]].forEach(([k, v], i) => { g.fillText(k, 30, 88 + i * 34); g.fillText(': ' + v, 160, 88 + i * 34); });
+    watermark(g, 620, 340);
+    return c;
+  }
+  function gambarTimesheet(n) {
+    const hari = Number(n.hari || 1), W = 620, H = 260 + hari * 30;
+    const c = document.createElement('canvas'); c.width = W; c.height = H;
+    const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); g.fillStyle = '#1f2329'; g.textAlign = 'left';
+    g.font = 'bold 20px sans-serif'; g.fillText('TIMESHEET PEKERJAAN', 30, 44); g.font = '14px sans-serif';
+    g.fillText(n.toko + ' · Ref ' + n.po, 30, 70); g.fillText('Alat: Mobile crane 25 T + operator · Lokasi: site proyek 014', 30, 92);
+    let y = 130; g.font = 'bold 13px sans-serif'; ['Hari ke', 'Jam kerja', 'Pekerjaan', 'Paraf site'].forEach((h, i) => g.fillText(h, 30 + i * 140, y)); g.font = '13px sans-serif';
+    for (let k = 1; k <= hari; k++) { y += 30; [String(k), '08.00–17.00', 'Lifting pipa & material', '✓'].forEach((v, i) => g.fillText(v, 30 + i * 140, y)); }
+    y += 46; g.font = 'bold 14px sans-serif'; g.fillText('Total: ' + hari + ' hari kerja · disetujui pengawas site', 30, y);
+    watermark(g, W, H);
+    return c;
+  }
   function unduhNota(n, jenis) {
+    if (n.jenis === 'invoice' || n.jenis === 'timesheet') {
+      const c = jenis === 'faktur' ? gambarFaktur(n) : n.jenis === 'timesheet' ? gambarTimesheet(n) : gambarInvoice(n);
+      const a = document.createElement('a'); a.href = c.toDataURL('image/png');
+      a.download = `${jenis === 'faktur' ? 'faktur' : n.jenis}-${String(n.no).replace(/[^A-Za-z0-9-]/g, '-')}.png`;
+      document.body.appendChild(a); a.click(); a.remove(); return;
+    }
     let c = gambarNota(n);
     if (jenis === 'faktur') {
       c = document.createElement('canvas'); c.width = 560; c.height = 300;
@@ -129,7 +188,7 @@
   // ---------- Tugas & Nilai ----------
   let yakin = false, dataTugas = null;
   const tabelSoal = (t, ti) => `<div class="lt-card"><h4>${esc(t.judul)}</h4><table>${t.baris.map((b) => `<tr><td class="k">${esc(b[0])}</td><td class="v">${esc(b[1])}</td></tr>`).join('')}</table>
-    ${(t.nota || []).length ? `<div class="lt-notas"><span class="lt-muted" style="align-self:center">Foto nota untuk dilampirkan:</span>${t.nota.map((n, ni) =>
+    ${(t.nota || []).length ? `<div class="lt-notas"><span class="lt-muted" style="align-self:center">${t.nota.some((n) => n.jenis) ? 'Dokumen vendor untuk dilampirkan:' : 'Foto nota untuk dilampirkan:'}</span>${t.nota.map((n, ni) =>
       `<button type="button" class="btn ghost small" data-lt-nota="${ti}:${ni}">⬇ ${esc(n.label || n.no)}</button>${n.ppn ? `<button type="button" class="btn ghost small" data-lt-faktur="${ti}:${ni}">⬇ Faktur ${esc(n.label || n.no)}</button>` : ''}`).join('')}</div>` : ''}
     ${t.catatan ? `<div class="lt-note">${esc(t.catatan)}</div>` : ''}</div>`;
   const tabelNilai = (t) => `<div class="lt-card"><h4><span>${esc(t.judul)}</span><span>${esc(t.nilai)} / 100</span></h4><table>${t.rincian.map((r) => {

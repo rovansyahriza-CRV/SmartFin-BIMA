@@ -2347,7 +2347,7 @@ const TRN_NEED = {
 };
 const trnIsSmms = (no) => Number(no) >= 11;
 // Modul SMMS yang aplikasi latihannya (praktik + penilaian) sudah tersedia.
-const TRN_LATIHAN_SIAP = [1, 11, 12, 13, 14, 15];
+const TRN_LATIHAN_SIAP = [1, 2, 11, 12, 13, 14, 15];
 // Modul SmartFin (1–7) dilatih di fin.fusion4app.com/latihan/, modul SMMS (11+) di smms.fusion4app.com/latihan/.
 const trnLatUrl = (no, c) => Number(no) < 11 ? ((c && c.app_url_fin) || 'https://fin.fusion4app.com/latihan/') : ((c && c.app_url) || 'https://smms.fusion4app.com/latihan/');
 const trnLatSiap = (no) => TRN_LATIHAN_SIAP.includes(Number(no));
