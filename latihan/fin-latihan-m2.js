@@ -198,7 +198,7 @@
     if (p.p_gate !== 'INVOICE') return prevCheck(p);
     F.sesi(p, ['fin-ap']);
     const i = invOf(p.p_ref_id);
-    return { gate: 'INVOICE', ref_id: p.p_ref_id, items: checklist(p.p_ref_id), missing: missing(p.p_ref_id), locked: !i || !OPEN.includes(i.status) };
+    return { gate: 'INVOICE', ref_id: p.p_ref_id, items: checklist(p.p_ref_id), missing: missing(p.p_ref_id), locked: !i || ['APPROVED', 'PARTIAL_PAID', 'PAID'].includes(i.status) };
   };
   RPC.fin_add_document = async (p) => {
     if (p.p_gate !== 'INVOICE') return prevAdd(p);
@@ -208,7 +208,7 @@
     await F.reload(true);
     const i = invOf(p.p_ref_id);
     if (!i) throw F.err(`Invoice ${p.p_ref_id} tidak ditemukan`);
-    if (!OPEN.includes(i.status)) throw F.err('Dokumen invoice yang sudah di-approve / dibatalkan tidak bisa diubah');
+    if (i.status === 'CANCELLED') throw F.err(`Invoice ${p.p_ref_id} tidak ditemukan`);
     const row = { doc_id: F.nid(), doc_type: p.p_doc_type, invoice_id: Number(p.p_ref_id), expense_id: null, request_id: null,
       file_url: p.p_file_url || null, file_id: p.p_file_id || null, file_name: p.p_file_name || null, ref_no: teks(p.p_ref_no) || null,
       uploaded_by: a.nama, uploaded_at: F.now(), Latihan_Untuk: F.milik(a) };

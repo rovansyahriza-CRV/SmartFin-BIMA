@@ -3,7 +3,7 @@
 import re, sys
 src = open(sys.argv[1], encoding='utf-8', newline='').read()
 nl = '\r\n' if '\r\n' in src else '\n'
-V = '2'   # naikkan setiap file latihan berubah (cache-bust)
+V = '3'   # naikkan setiap file latihan berubah (cache-bust)
 def fix(m):
     attr, q, val = m.group(1), m.group(2), m.group(3)
     if re.match(r'^(https?:|#|javascript:|data:|mailto:|tel:|/|\.\./)', val): return m.group(0)
@@ -11,7 +11,7 @@ def fix(m):
 s = re.sub(r'\b(src|href)=(["\'])([^"\']+)\2', fix, src)
 m = re.search(r'<script src="\.\./app\.js[^"]*"></script>', s)
 assert m, 'tag app.js tidak ditemukan'
-before = nl.join(f'<script src="{f}?v={V}"></script>' for f in ['latihan-config.js', 'fin-latihan.js', 'fin-latihan-m1.js', 'fin-latihan-m2.js'])
+before = nl.join(f'<script src="{f}?v={V}"></script>' for f in ['latihan-config.js', 'fin-latihan.js', 'fin-latihan-m1.js', 'fin-latihan-m2.js', 'fin-latihan-m3.js'])
 after = f'<script src="fin-latihan-ui.js?v={V}"></script>'
 s = s[:m.start()] + before + nl + m.group(0) + nl + after + s[m.end():]
 s = re.sub(r'<link rel="manifest"[^>]*>\s*', '', s)

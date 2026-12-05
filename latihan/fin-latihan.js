@@ -31,7 +31,7 @@
     6: { name: 'Pendanaan', pic: ['fin-ap', 'fin-jv'], author: ['pj', 'apy'], pages: ['dana'] },
     7: { name: 'Piutang Klien (AR)', pic: ['fin-ar', 'fin-jv'], author: ['pj'], pages: ['ar'] },
   };
-  const MODUL_SIAP = [1, 2];   // modul yang latihan + penilaiannya sudah tersedia
+  const MODUL_SIAP = [1, 2, 3];   // modul yang latihan + penilaiannya sudah tersedia
   const PESERTA_BASE = 80000000;
   const TRAINER = { id: 7399, nama: 'Trainer Latihan', trainer: true };
 

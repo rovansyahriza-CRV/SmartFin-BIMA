@@ -133,9 +133,9 @@
     if (n.mob) baris('Biaya mobilisasi', '', '', f(n.mob));
     g.strokeStyle = '#ccc'; g.beginPath(); g.moveTo(30, y - 18); g.lineTo(W - 30, y - 18); g.stroke(); y += 6;
     const tot = (k, v, b) => { g.font = (b ? 'bold 17px' : '14px') + ' sans-serif'; g.textAlign = 'right'; g.fillText(k, W - 200, y); g.fillText(v, W - 40, y); y += b ? 32 : 26; };
-    tot('Subtotal (DPP)', f(n.subtotal)); tot('PPN 11%', f(n.ppn)); tot('TOTAL', 'Rp ' + f(n.total), true);
+    if (n.ppn) { tot('Subtotal (DPP)', f(n.subtotal)); tot('PPN 11%', f(n.ppn)); } tot('TOTAL', 'Rp ' + f(n.total), true);
     g.textAlign = 'left'; g.font = '13px sans-serif'; g.fillStyle = '#555';
-    g.fillText('Faktur Pajak No. ' + (n.faktur || '-') + ' (terlampir)', 36, y + 10);
+    g.fillText(n.faktur ? 'Faktur Pajak No. ' + n.faktur + ' (terlampir)' : 'Uang muka dipotong dari tagihan pelunasan.', 36, y + 10);
     if (n.catatan) g.fillText('Catatan: ' + n.catatan, 36, y + 30);
     g.fillText('Pembayaran ke rekening ' + n.toko + ' sesuai data vendor.', 36, y + (n.catatan ? 50 : 30));
     watermark(g, W, H);
@@ -164,9 +164,20 @@
     watermark(g, W, H);
     return c;
   }
+  function gambarJaminan(n) {
+    const W = 680, H = 420, c = document.createElement('canvas'); c.width = W; c.height = H;
+    const g = c.getContext('2d'); g.fillStyle = '#fffdf7'; g.fillRect(0, 0, W, H); g.strokeStyle = '#1f3a68'; g.lineWidth = 3; g.strokeRect(14, 14, W - 28, H - 28);
+    g.fillStyle = '#1f3a68'; g.textAlign = 'center'; g.font = 'bold 22px serif'; g.fillText(n.penerbit, W / 2, 56);
+    g.font = 'bold 18px serif'; g.fillText('JAMINAN UANG MUKA (ADVANCE PAYMENT BOND)', W / 2, 88);
+    g.textAlign = 'left'; g.fillStyle = '#1f2329'; g.font = '15px serif';
+    [['No. Jaminan', n.no], ['Penerbit', n.penerbit], ['Terjamin', n.toko], ['Penerima jaminan', 'PT Bilal Mitra Aryatama'], ['Untuk', 'Uang muka ' + n.po],
+      ['Nilai jaminan', rp(n.nilai)], ['Tanggal terbit', n.tanggal], ['Berlaku sampai', n.expiry]].forEach(([k, v], i) => { g.fillText(k, 48, 136 + i * 30); g.fillText(': ' + v, 230, 136 + i * 30); });
+    watermark(g, W, H);
+    return c;
+  }
   function unduhNota(n, jenis) {
-    if (n.jenis === 'invoice' || n.jenis === 'timesheet') {
-      const c = jenis === 'faktur' ? gambarFaktur(n) : n.jenis === 'timesheet' ? gambarTimesheet(n) : gambarInvoice(n);
+    if (n.jenis === 'invoice' || n.jenis === 'timesheet' || n.jenis === 'jaminan') {
+      const c = jenis === 'faktur' ? gambarFaktur(n) : n.jenis === 'timesheet' ? gambarTimesheet(n) : n.jenis === 'jaminan' ? gambarJaminan(n) : gambarInvoice(n);
       const a = document.createElement('a'); a.href = c.toDataURL('image/png');
       a.download = `${jenis === 'faktur' ? 'faktur' : n.jenis}-${String(n.no).replace(/[^A-Za-z0-9-]/g, '-')}.png`;
       document.body.appendChild(a); a.click(); a.remove(); return;
