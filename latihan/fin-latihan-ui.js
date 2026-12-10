@@ -58,7 +58,14 @@
   const startAsli = window.startApp;
   window.startApp = function () { terapkanMenu(); return startAsli.apply(this, arguments); };
   terapkanMenu();
-  try { if (session && session.token) { buildNav(); go(location.hash.slice(1)); } } catch (e) { /* belum login */ }
+  try {
+    if (session && session.token) {
+      buildNav(); go(location.hash.slice(1));
+      // Refresh halaman (F5): daftar peserta dimuat dulu dari Sheet, baru menu modul peserta bisa diterapkan.
+      const tujuan = location.hash.slice(1);
+      Promise.resolve(F.reload(false)).then(() => { terapkanMenu(); buildNav(); go(tujuan); }).catch(() => {});
+    }
+  } catch (e) { /* belum login */ }
   // Login: label & teks
   const lf = document.querySelector('.lf-badge'); if (lf) lf.textContent = 'Mode Latihan · Training SmartFin';
   const h1 = document.querySelector('#loginForm h1'); if (h1) h1.textContent = 'Aplikasi Latihan SmartFin';
@@ -241,6 +248,24 @@
       <div class="lt-kpi ${stt.passed ? 'good' : ''}"><b style="font-size:20px">${stt.passed ? 'LULUS' : (akhir != null ? (lulus ? 'Memenuhi syarat' : 'Belum lulus') : 'Belum lengkap')}</b><span>${stt.cert_no ? 'Sertifikat ' + esc(stt.cert_no) + ' (cetak di SmartFin)' : (lulus && !stt.passed ? 'Sertifikat terbit setelah trainer mengambil nilai praktik' : 'Selesaikan post-test & praktik')}</span></div>
     </div>`;
   }
+  // Ulang praktik bila nilai di bawah batas minimal (jatah percobaan diatur di Code.gs: ULANG_MAKS, ULANG_BATAS).
+  function riwayatUlang(riw) {
+    if (!Array.isArray(riw) || !riw.length) return '';
+    return `<p class="lt-muted">Riwayat praktik: ${riw.map((x) => `percobaan ${esc(x.percobaan)} = ${esc(x.nilai)}`).join(' · ')}</p>`;
+  }
+  function kotakUlang(r, pesan) {
+    if (!r || !r.boleh_ulang) {
+      if (r && Number(r.nilai) < Number(r.batas_ulang || 60) && Number(r.percobaan) >= Number(r.maks_percobaan || 1))
+        return `<div class="lt-warn">Jatah ulang praktik sudah habis (${esc(r.maks_percobaan)} kali percobaan). Hubungi trainer.</div>`;
+      return '';
+    }
+    const sisa = Number(r.maks_percobaan) - Number(r.percobaan);
+    return `<div class="lt-warn"><b>Nilai praktik di bawah batas minimal ${esc(r.batas_ulang)}.</b> Anda boleh mengulang praktik dengan soal baru (sisa ${sisa} kali kesempatan).
+      Semua data latihan Anda saat ini dihapus dan nilai percobaan barulah yang dipakai.
+      <div class="lt-btns" style="margin-top:10px"><button type="button" class="btn primary" data-lt="ulang">${ulangYakin ? 'Ya, hapus data latihan & ulangi praktik' : 'Ulangi praktik'}</button>
+      <span class="lt-msg">${esc(pesan || '')}</span></div></div>`;
+  }
+  let ulangYakin = false;
   async function renderTugas(pesan) {
     const a = F.akunAktif(), el = document.getElementById('ltTugasBody');
     if (!el || !a || !a.peserta) return;
@@ -253,8 +278,10 @@
     if (!F.siap(a)) html += `<div class="lt-warn">Latihan praktik Modul ${esc(a.moduleNo)} belum tersedia. Gunakan menu modul untuk mengenal tampilan aplikasi.</div>`;
     else if (rapor) {
       html += Object.keys(rapor.detail).filter((k) => rapor.detail[k] && rapor.detail[k].rincian).map((k) => tabelNilai(rapor.detail[k])).join('') +
-        `<p class="lt-muted">Nilai praktik ${esc(rapor.nilai)} sudah dikunci${rapor.selesai ? ' pada ' + esc(rapor.selesai) : ''}. Trainer mengambil nilai ini ke SmartFin.</p>`;
+        `<p class="lt-muted">Nilai praktik ${esc(rapor.nilai)} sudah dikunci${rapor.selesai ? ' pada ' + esc(rapor.selesai) : ''}${rapor.percobaan > 1 ? ` (percobaan ${esc(rapor.percobaan)} dari ${esc(rapor.maks_percobaan)})` : ''}. Trainer mengambil nilai ini ke SmartFin.</p>` +
+        riwayatUlang(rapor.riwayat) + kotakUlang(rapor, pesan);
     } else if (j && j.soal) {
+      if (Number(j.percobaan) > 1) html += `<div class="lt-warn"><b>Ulang praktik · percobaan ${esc(j.percobaan)} dari ${esc(j.maks_percobaan)}.</b> Soal dan data latihan sudah diganti baru. Nilai yang dipakai adalah nilai percobaan ini.</div>` + riwayatUlang(j.riwayat);
       const sisa = yakin && j.progres && Array.isArray(j.progres.sisa) ? j.progres.sisa : [];
       html += (sisa.length ? `<div class="lt-warn"><b>Belum semua tugas tuntas.</b> Kalau nilai dikunci sekarang, bagian ini tidak dapat nilai penuh:<ul>${sisa.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>` : '') +
         j.soal.tugas.map(tabelSoal).join('') +
@@ -275,6 +302,13 @@
     const t = ev.target.closest('#ltTugasBody [data-lt]');
     if (!t) return;
     if (t.dataset.lt === 'muat') { yakin = false; return renderTugas(); }
+    if (t.dataset.lt === 'ulang') {
+      if (!ulangYakin) { ulangYakin = true; return renderTugas('Klik sekali lagi untuk memulai ulang. Langkah ini tidak bisa dibatalkan.'); }
+      t.disabled = true; t.textContent = 'Menyiapkan soal baru…';
+      try { await sheet('ulang'); await sheet('login'); ulangYakin = false; location.hash = 'lt-tugas'; location.reload(); }   // login: soal & data simulasi baru disiapkan dulu
+      catch (e) { ulangYakin = false; renderTugas(e.message); }
+      return;
+    }
     if (t.dataset.lt === 'selesai') {
       t.disabled = true;
       if (!yakin) {
