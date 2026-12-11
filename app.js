@@ -2502,7 +2502,8 @@ function renderTraining(d) {
         <td>${esc(s.trainer_name)}<div class="small muted">${esc(s.location || '')}</div></td>
         <td class="num">${ok} / ${s.results.length}</td>
         <td><div class="row-gap" style="flex-wrap:nowrap"><button type="button" class="btn primary small" data-trn-results="${s.session_id}">Peserta</button>
-          <button type="button" class="btn ghost small" data-trn-edit="${s.session_id}">Ubah</button></div></td></tr>`;
+          <button type="button" class="btn ghost small" data-trn-edit="${s.session_id}">Ubah</button>
+          ${s.results.some((r) => r.cert_id || r.attempts_any) ? '' : `<button type="button" class="btn ghost small" data-trn-delses="${s.session_id}" title="Hapus sesi (hanya bila belum ada peserta yang mengerjakan post-test)">Hapus</button>`}</div></td></tr>`;
     }).join('') : emptyRow(5, 'Belum ada sesi training. Klik "+ Sesi training".'));
 
   // lulus tapi belum punya kode akses modul itu
@@ -2653,6 +2654,15 @@ async function trnLatihanKirim(s, c) {
   } catch (e) { throw new Error('Google Sheet latihan tidak bisa dihubungi. Cek URL Web App di Pengaturan dan pastikan akses "Anyone".'); }
   if (!j || j.ok !== true) throw new Error((j && j.message) || 'Sheet latihan menolak data');
   return d;
+}
+// Setelah sesi dihapus: kosongkan daftar peserta sesi itu di Sheet latihan (bila aplikasi latihan sudah diatur).
+async function trnLatihanBersihkan(s) {
+  if (!trnLatSiap(s.module_no)) return;
+  try {
+    const c = await api('fin_latihan_config');
+    if (!c.sheet_url || !c.sheet_key) return;
+    await fetch(c.sheet_url, { method: 'POST', body: JSON.stringify({ action: 'peserta', key: c.sheet_key, session_id: s.session_id, module_no: s.module_no, peserta: [] }) });
+  } catch (e) { /* daftar login lama tidak bisa dipakai login lagi karena sesinya sudah tidak ada */ }
 }
 async function trnLatihanSend(s, btn) {
   if (!trnLatSiap(s.module_no)) { toast(`Aplikasi latihan Modul ${trnNo(s.module_no)} belum tersedia`, true); return; }
@@ -3374,6 +3384,18 @@ $('page-training').addEventListener('click', async (ev) => {
   let el;
   if ((el = t('data-trn-results'))) trnPeopleForm(ses(el.dataset.trnResults));
   else if ((el = t('data-trn-edit'))) trnSessionForm(ses(el.dataset.trnEdit));
+  else if ((el = t('data-trn-delses'))) {
+    const s = ses(el.dataset.trnDelses); if (!s) return;
+    const n = s.results.length;
+    if (!confirm(`Hapus sesi Modul ${trnNo(s.module_no)} tanggal ${tgl(s.session_date)} (${s.location || s.trainer_name})?` +
+      (n ? `\n\n${n} peserta yang terdaftar (belum mengerjakan post-test) ikut terhapus.` : '') + '\n\nLangkah ini tidak bisa dibatalkan.')) return;
+    el.disabled = true;
+    try {
+      await api('fin_delete_training_session', { p_session_id: s.session_id });
+      await trnLatihanBersihkan(s);   // hapus juga daftar login sesi ini di aplikasi latihan
+      toast('Sesi training dihapus'); loadTraining();
+    } catch (e) { toast(e.message, true); el.disabled = false; }
+  }
   else if ((el = t('data-trn-quiz'))) {
     el.disabled = true;
     try { await trnStartQuiz(el.dataset.trnQuiz); } catch (e) { toast(e.message, true); loadTraining(); } finally { el.disabled = false; }
